@@ -1,0 +1,97 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { createDevToken } from '@/lib/dev-token';
+import { getSupabaseServerClient } from '@/lib/supabase-server';
+import { generateShareToken } from '@/lib/utils';
+import type { Project } from '@/types/bugflow';
+
+function mapProjectRow(row: Record<string, unknown>): Project {
+  const rawPin = row.access_pin;
+  const id = String(row.id);
+  return {
+    id,
+    name: String(row.name),
+    share_token: String(row.share_token),
+    dev_token: createDevToken(id),
+    access_pin: null,
+    has_pin: typeof rawPin === 'string' && rawPin.trim().length > 0,
+    created_at: String(row.created_at),
+  };
+}
+
+export async function GET() {
+  try {
+    const supabase = getSupabaseServerClient();
+    if (!supabase) {
+      return NextResponse.json({ error: 'Supabase belum dikonfigurasi.' }, { status: 500 });
+    }
+
+    const { data, error } = await supabase
+      .from('projects')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    const projects = (data ?? []).map((row) => mapProjectRow(row as Record<string, unknown>));
+    return NextResponse.json({ projects });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Gagal memuat daftar proyek.' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = (await req.json()) as { name?: string; access_pin?: string | null };
+    const name = body.name?.trim() ?? '';
+    if (!name) {
+      return NextResponse.json({ error: 'Nama proyek wajib diisi.' }, { status: 400 });
+    }
+
+    const supabase = getSupabaseServerClient();
+    if (!supabase) {
+      return NextResponse.json({ error: 'Supabase belum dikonfigurasi.' }, { status: 500 });
+    }
+
+    const trimmedPin = body.access_pin?.trim() || null;
+    const share_token = generateShareToken(name);
+    const payload: Record<string, unknown> = {
+      name,
+      share_token,
+      ...(trimmedPin ? { access_pin: trimmedPin } : {}),
+    };
+
+    const { data, error } = await supabase
+      .from('projects')
+      .insert(payload)
+      .select('*')
+      .single();
+
+    if (error) {
+      if (/access_pin/i.test(error.message)) {
+        return NextResponse.json(
+          {
+            error:
+              'Kolom access_pin belum ada di tabel projects Supabase. Kosongkan PIN untuk membuat proyek sekarang, atau jalankan: ALTER TABLE projects ADD COLUMN IF NOT EXISTS access_pin TEXT; di Supabase SQL Editor.',
+          },
+          { status: 400 }
+        );
+      }
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json(
+      { project: mapProjectRow(data as Record<string, unknown>) },
+      { status: 201 }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Gagal membuat proyek.' },
+      { status: 500 }
+    );
+  }
+}

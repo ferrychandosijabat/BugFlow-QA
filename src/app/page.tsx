@@ -1,0 +1,305 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import {
+  ArrowRight,
+  Bug as BugIcon,
+  Copy,
+  FolderPlus,
+  Lock,
+  Settings,
+} from 'lucide-react';
+import type { Project } from '@/types/bugflow';
+import { createProject, listProjects } from '@/lib/repository';
+import { formatTimestamp } from '@/lib/utils';
+import { useToast } from '@/components/ToastProvider';
+import { ThemeToggle } from '@/components/ThemeProvider';
+import { SetupGuideModal } from '@/components/SetupGuideModal';
+
+export default function HomePage() {
+  const toast = useToast();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const [newName, setNewName] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  const loadProjects = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await listProjects();
+      setProjects(data);
+    } catch (err) {
+      toast.error(
+        'Gagal memuat proyek',
+        err instanceof Error ? err.message : 'Periksa koneksi database.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    void loadProjects();
+  }, [loadProjects]);
+
+  const handleCreateProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim()) return;
+
+    setCreating(true);
+    try {
+      const created = await createProject({
+        name: newName,
+        access_pin: newPin.trim() || null,
+      });
+      setProjects((prev) => [created, ...prev]);
+      setNewName('');
+      setNewPin('');
+      setCreateOpen(false);
+      toast.success('Proyek dibuat', created.name);
+    } catch (err) {
+      toast.error(
+        'Gagal membuat proyek',
+        err instanceof Error ? err.message : 'Terjadi kesalahan.'
+      );
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleCopyDevLink = async (devToken: string | undefined, name: string) => {
+    if (!devToken) return;
+    const devUrl = `${window.location.origin}/d/${devToken}`;
+    try {
+      await navigator.clipboard.writeText(devUrl);
+      toast.success('Dev Link disalin!', name);
+    } catch {
+      toast.info('Salin URL Developer:', devUrl);
+    }
+  };
+
+  const handleCopyQaLink = async (token: string, name: string) => {
+    const qaUrl = `${window.location.origin}/p/${token}`;
+    try {
+      await navigator.clipboard.writeText(qaUrl);
+      toast.success('QA Link disalin!', name);
+    } catch {
+      toast.info('Salin URL QA:', qaUrl);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
+      {/* Minimal Top Navbar */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 sm:px-6 py-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
+              <BugIcon className="h-5 w-5" />
+            </div>
+            <span className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
+              BugFlow <span className="text-indigo-600 dark:text-indigo-400">QA</span>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 transition-colors"
+              title="Pengaturan"
+              aria-label="Pengaturan"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 transition-colors shadow-xs"
+            >
+              <FolderPlus className="h-4 w-4" />
+              Proyek Baru
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 py-6 space-y-5">
+        <div className="flex items-center justify-between">
+          <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+            Workspace Proyek
+          </h1>
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            {projects.length} proyek
+          </span>
+        </div>
+
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[1, 2].map((i) => (
+              <div
+                key={i}
+                className="h-32 rounded-2xl border border-slate-200 bg-white animate-pulse p-5 dark:border-slate-800 dark:bg-slate-900"
+              />
+            ))}
+          </div>
+        ) : projects.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-700 dark:bg-slate-900">
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+              Belum ada proyek.
+            </p>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+            >
+              <FolderPlus className="h-4 w-4" />
+              Buat Proyek Pertama
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {projects.map((project) => (
+              <div
+                key={project.id}
+                className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:border-indigo-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-700 transition-all"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <h2 className="text-base font-bold text-slate-900 group-hover:text-indigo-700 dark:text-white dark:group-hover:text-indigo-400 transition-colors">
+                      {project.name}
+                    </h2>
+                    {(project.has_pin || project.access_pin) && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300 shrink-0">
+                        <Lock className="h-3 w-3" />
+                        PIN
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    {formatTimestamp(project.created_at)}
+                  </p>
+                </div>
+
+                <div className="mt-5 flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                  <Link
+                    href={`/p/${project.share_token}`}
+                    className="inline-flex flex-1 min-w-[120px] items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-600 dark:bg-indigo-600 dark:hover:bg-indigo-500 transition-colors"
+                  >
+                    Buka
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyDevLink(project.dev_token, project.name)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/70 dark:bg-indigo-950/50 dark:text-indigo-300 dark:hover:bg-indigo-900/50 transition-colors"
+                    title="Salin link khusus Developer"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Dev Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyQaLink(project.share_token, project.name)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 transition-colors"
+                    title="Salin link akses penuh QA"
+                  >
+                    <Copy className="h-3.5 w-3.5 text-slate-400" />
+                    QA Link
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </main>
+
+      {/* Create Project Modal */}
+      {createOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Buat Proyek Baru"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !creating) setCreateOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              Proyek Baru
+            </h2>
+
+            <form onSubmit={handleCreateProject} className="mt-4 space-y-4">
+              <div>
+                <label
+                  htmlFor="project-name-input"
+                  className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Nama Proyek *
+                </label>
+                <input
+                  id="project-name-input"
+                  type="text"
+                  required
+                  autoFocus
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="Contoh: Blog Somethinc"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="project-pin-optional"
+                  className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  PIN (Opsional)
+                </label>
+                <input
+                  id="project-pin-optional"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={8}
+                  value={newPin}
+                  onChange={(e) => setNewPin(e.target.value)}
+                  placeholder="Kosongkan jika tanpa PIN"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(false)}
+                  disabled={creating}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={creating || !newName.trim()}
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                >
+                  {creating ? 'Menyimpan...' : 'Buat'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <SetupGuideModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+    </div>
+  );
+}

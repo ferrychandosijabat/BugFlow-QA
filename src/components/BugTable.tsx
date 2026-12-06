@@ -1,0 +1,750 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  ExternalLink,
+  Figma,
+  Film,
+  Globe,
+  LayoutDashboard,
+  MessageSquare,
+  Pencil,
+  Play,
+  Smartphone,
+  TabletSmartphone,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  DEV_STATUSES,
+  DEV_STATUS_BADGE_STYLES,
+  PRIORITIES,
+  PRIORITY_BADGE_STYLES,
+  QA_STATUSES,
+  QA_STATUS_BADGE_STYLES,
+  isReadyForQaRetest,
+  type Bug,
+  type DevStatus,
+  type Platform,
+  type Priority,
+  type QaStatus,
+  type UserRole,
+} from '@/types/bugflow';
+import { cn, formatTimestamp, isFigmaUrl } from '@/lib/utils';
+import { StatusSelectBadge } from '@/components/StatusSelectBadge';
+
+interface BugTableProps {
+  bugs: Bug[];
+  role?: UserRole;
+  onOpenMedia: (bug: Bug, startIndex: number) => void;
+  onEditBug?: (bug: Bug) => void;
+  onDeleteBug?: (bug: Bug) => void;
+  onInlineUpdate: (
+    bugId: number | string,
+    patch: Partial<Pick<Bug, 'priority' | 'dev_status' | 'qa_status' | 'note'>>
+  ) => void;
+}
+
+type ColumnKey =
+  | 'id'
+  | 'platform'
+  | 'result'
+  | 'media'
+  | 'ref'
+  | 'priority'
+  | 'dev_status'
+  | 'qa_status'
+  | 'note';
+
+const COL_WIDTHS_STORAGE_KEY = 'bugflow_col_widths_v1';
+
+const DEFAULT_COL_WIDTHS: Record<ColumnKey, number> = {
+  id: 124,
+  platform: 136,
+  result: 360,
+  media: 184,
+  ref: 84,
+  priority: 124,
+  dev_status: 148,
+  qa_status: 136,
+  note: 260,
+};
+
+const MIN_COL_WIDTHS: Record<ColumnKey, number> = {
+  id: 96,
+  platform: 108,
+  result: 200,
+  media: 112,
+  ref: 72,
+  priority: 108,
+  dev_status: 128,
+  qa_status: 112,
+  note: 180,
+};
+
+const COLUMNS: Array<{ key: ColumnKey; label: string }> = [
+  { key: 'id', label: 'ID' },
+  { key: 'platform', label: 'Platform' },
+  { key: 'result', label: 'Actual & Expected' },
+  { key: 'media', label: 'Media' },
+  { key: 'ref', label: 'Ref' },
+  { key: 'priority', label: 'Priority' },
+  { key: 'dev_status', label: 'Dev Status' },
+  { key: 'qa_status', label: 'QA Status' },
+  { key: 'note', label: 'Note' },
+];
+
+function PlatformBadge({ platform }: { platform: Platform }) {
+  const Icon =
+    platform === 'Website'
+      ? Globe
+      : platform === 'Mobile Web'
+        ? TabletSmartphone
+        : platform === 'Admin Panel/CMS'
+          ? LayoutDashboard
+          : Smartphone;
+
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700 whitespace-nowrap dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200">
+      <Icon className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+      <span>{platform}</span>
+    </span>
+  );
+}
+
+function ReferenceButton({ url }: { url: string | null }) {
+  if (!url) {
+    return <span className="text-xs text-slate-400 dark:text-slate-500">—</span>;
+  }
+  const figma = isFigmaUrl(url);
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap',
+        figma
+          ? 'border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 dark:border-purple-800/70 dark:bg-purple-950/50 dark:text-purple-300 dark:hover:bg-purple-900/50'
+          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+      )}
+      title={url}
+    >
+      {figma ? <Figma className="h-3.5 w-3.5" /> : <ExternalLink className="h-3.5 w-3.5" />}
+      <span>{figma ? 'Figma' : 'Link'}</span>
+    </a>
+  );
+}
+
+function DocumentationStrip({
+  bug,
+  onOpenMedia,
+}: {
+  bug: Bug;
+  onOpenMedia: (bug: Bug, startIndex: number) => void;
+}) {
+  const items = bug.documentation ?? [];
+  if (items.length === 0) {
+    return <span className="text-xs text-slate-400 dark:text-slate-500">—</span>;
+  }
+
+  const visible = items.slice(0, 3);
+  const extraCount = items.length - visible.length;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {visible.map((media, idx) => (
+        <button
+          key={media.id}
+          type="button"
+          onClick={() => onOpenMedia(bug, idx)}
+          className="group relative h-12 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 hover:border-indigo-400 hover:ring-2 hover:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 transition-all"
+          title={`Lihat ${media.name}`}
+        >
+          {media.type === 'video' ? (
+            <div className="flex h-full w-full items-center justify-center bg-slate-900 text-white">
+              <div className="flex h-6 w-6 items-center justify-center rounded-full bg-white/20 group-hover:bg-indigo-500 transition-colors">
+                <Play className="h-3 w-3 fill-current ml-0.5" />
+              </div>
+              <Film className="absolute bottom-1 right-1 h-2.5 w-2.5 text-slate-300" />
+            </div>
+          ) : (
+            <img
+              src={media.url}
+              alt={media.name}
+              loading="lazy"
+              className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-150"
+            />
+          )}
+        </button>
+      ))}
+      {extraCount > 0 && (
+        <button
+          type="button"
+          onClick={() => onOpenMedia(bug, 3)}
+          className="flex h-12 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-xs font-bold text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+          title={`Lihat ${extraCount} media lainnya`}
+        >
+          +{extraCount}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function BugTable({
+  bugs,
+  role = 'qa',
+  onOpenMedia,
+  onEditBug,
+  onDeleteBug,
+  onInlineUpdate,
+}: BugTableProps) {
+  const [editingNoteId, setEditingNoteId] = useState<number | string | null>(null);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [colWidths, setColWidths] = useState<Record<ColumnKey, number>>(DEFAULT_COL_WIDTHS);
+  const widthsRef = useRef(colWidths);
+  widthsRef.current = colWidths;
+
+  const isDev = role === 'dev';
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(COL_WIDTHS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<Record<ColumnKey, number>>;
+      setColWidths((prev) => {
+        const next = { ...prev };
+        for (const col of COLUMNS) {
+          const val = parsed[col.key];
+          if (typeof val === 'number' && Number.isFinite(val)) {
+            next[col.key] = Math.max(MIN_COL_WIDTHS[col.key], Math.min(900, val));
+          }
+        }
+        return next;
+      });
+    } catch {
+      // Ignore malformed stored widths
+    }
+  }, []);
+
+  const handleResizeStart = (colKey: ColumnKey, e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const startX = e.clientX;
+    const startWidth = widthsRef.current[colKey];
+    const minWidth = MIN_COL_WIDTHS[colKey];
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMouseMove = (moveEvt: MouseEvent) => {
+      const delta = moveEvt.clientX - startX;
+      const clamped = Math.max(minWidth, Math.min(900, Math.round(startWidth + delta)));
+      setColWidths((prev) => {
+        const next = { ...prev, [colKey]: clamped };
+        widthsRef.current = next;
+        return next;
+      });
+    };
+
+    const onMouseUp = () => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      try {
+        window.localStorage.setItem(COL_WIDTHS_STORAGE_KEY, JSON.stringify(widthsRef.current));
+      } catch {
+        // Ignore storage quota errors
+      }
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  };
+
+  const resetColumnWidth = (colKey: ColumnKey) => {
+    setColWidths((prev) => {
+      const next = { ...prev, [colKey]: DEFAULT_COL_WIDTHS[colKey] };
+      try {
+        window.localStorage.setItem(COL_WIDTHS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const startEditNote = (bug: Bug) => {
+    setEditingNoteId(bug.id);
+    setNoteDraft(bug.note ?? '');
+  };
+
+  const saveNote = (bugId: number | string) => {
+    onInlineUpdate(bugId, { note: noteDraft.trim() || null });
+    setEditingNoteId(null);
+  };
+
+  if (bugs.length === 0) {
+    return (
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-700 dark:bg-slate-900">
+        <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+          Tidak ada bug untuk filter ini.
+        </p>
+        {!isDev && (
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Tekan <kbd className="rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 font-mono dark:border-slate-700 dark:bg-slate-800">N</kbd> atau klik <strong>+ Bug</strong>.
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  const totalTableWidth = COLUMNS.reduce((acc, col) => acc + colWidths[col.key], 0);
+
+  return (
+    <>
+      {/* Desktop Resizable Table View with Horizontal Scroll */}
+      <div className="hidden lg:block overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="w-full overflow-x-auto">
+          <table
+            className="table-fixed border-collapse text-left text-sm"
+            style={{ width: `${totalTableWidth}px`, minWidth: '100%' }}
+          >
+            <colgroup>
+              {COLUMNS.map((col) => (
+                <col key={col.key} style={{ width: `${colWidths[col.key]}px` }} />
+              ))}
+            </colgroup>
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-400">
+                {COLUMNS.map((col, idx) => (
+                  <th
+                    key={col.key}
+                    className={cn(
+                      'relative select-none py-3',
+                      idx === 0 ? 'pl-4 pr-3' : idx === COLUMNS.length - 1 ? 'pl-3 pr-4' : 'px-3'
+                    )}
+                  >
+                    <span className="block truncate">{col.label}</span>
+                    <div
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label={`Atur lebar kolom ${col.label}`}
+                      title="Geser untuk ubah lebar kolom (klik ganda untuk reset)"
+                      onMouseDown={(e) => handleResizeStart(col.key, e)}
+                      onDoubleClick={() => resetColumnWidth(col.key)}
+                      className="group absolute right-0 top-0 bottom-0 w-2 cursor-col-resize flex items-center justify-center"
+                    >
+                      <span className="h-4 w-[2px] rounded-full bg-slate-200 group-hover:bg-indigo-500 dark:bg-slate-700 dark:group-hover:bg-indigo-400 transition-colors" />
+                    </div>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
+              {bugs.map((bug) => {
+                const retestReady = isReadyForQaRetest(bug);
+                const isEditingNote = editingNoteId === bug.id;
+
+                return (
+                  <tr
+                    key={String(bug.id)}
+                    className={cn(
+                      'align-top transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40',
+                      retestReady && 'bg-violet-50/25 hover:bg-violet-50/45 dark:bg-violet-950/20 dark:hover:bg-violet-950/35'
+                    )}
+                  >
+                    {/* ID & Timestamp */}
+                    <td
+                      className={cn(
+                        'py-3.5 pl-4 pr-3 border-l-4',
+                        retestReady ? 'border-l-violet-500' : 'border-l-transparent'
+                      )}
+                    >
+                      <div className="flex flex-col gap-1">
+                        <span className="inline-flex w-fit items-center rounded-md bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold text-white dark:bg-slate-800 dark:text-slate-100">
+                          {bug.bug_code}
+                        </span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                          {formatTimestamp(bug.created_at)}
+                        </span>
+                      </div>
+                    </td>
+
+                    {/* Platform */}
+                    <td className="py-3.5 px-3 overflow-hidden">
+                      <PlatformBadge platform={bug.platform} />
+                    </td>
+
+                    {/* Actual & Expected (Badge on separate line above content) */}
+                    <td className="py-3.5 px-3 min-w-0">
+                      <div className="space-y-2.5 text-xs leading-relaxed">
+                        <div className="min-w-0">
+                          <div className="mb-1">
+                            <span className="inline-block rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
+                              Actual
+                            </span>
+                          </div>
+                          <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-800 dark:text-slate-200">
+                            {bug.actual_result}
+                          </p>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="mb-1">
+                            <span className="inline-block rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
+                              Expected
+                            </span>
+                          </div>
+                          <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-600 dark:text-slate-400">
+                            {bug.expected_result}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Media */}
+                    <td className="py-3.5 px-3">
+                      <DocumentationStrip bug={bug} onOpenMedia={onOpenMedia} />
+                    </td>
+
+                    {/* Reference */}
+                    <td className="py-3.5 px-3">
+                      <ReferenceButton url={bug.reference_url} />
+                    </td>
+
+                    {/* Priority */}
+                    <td className="py-3.5 px-3">
+                      <StatusSelectBadge
+                        ariaLabel={`Priority ${bug.bug_code}`}
+                        value={bug.priority}
+                        options={PRIORITIES}
+                        styles={PRIORITY_BADGE_STYLES}
+                        disabled={isDev}
+                        onChange={(next: Priority) =>
+                          onInlineUpdate(bug.id, { priority: next })
+                        }
+                      />
+                    </td>
+
+                    {/* Dev Status */}
+                    <td className="py-3.5 px-3">
+                      <StatusSelectBadge
+                        ariaLabel={`Dev Status ${bug.bug_code}`}
+                        value={bug.dev_status}
+                        options={DEV_STATUSES}
+                        styles={DEV_STATUS_BADGE_STYLES}
+                        onChange={(next: DevStatus) =>
+                          onInlineUpdate(bug.id, { dev_status: next })
+                        }
+                      />
+                    </td>
+
+                    {/* QA Status */}
+                    <td className="py-3.5 px-3">
+                      <StatusSelectBadge
+                        ariaLabel={`QA Status ${bug.bug_code}`}
+                        value={bug.qa_status}
+                        options={QA_STATUSES}
+                        styles={QA_STATUS_BADGE_STYLES}
+                        disabled={isDev}
+                        onChange={(next: QaStatus) =>
+                          onInlineUpdate(bug.id, { qa_status: next })
+                        }
+                      />
+                    </td>
+
+                    {/* Note (Full wrapping) & QA Actions */}
+                    <td className="py-3.5 pl-3 pr-4 min-w-0">
+                      <div className="space-y-2 min-w-0">
+                        {isEditingNote ? (
+                          <div className="space-y-1.5">
+                            <textarea
+                              rows={3}
+                              autoFocus
+                              value={noteDraft}
+                              onChange={(e) => setNoteDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                                  saveNote(bug.id);
+                                } else if (e.key === 'Escape') {
+                                  setEditingNoteId(null);
+                                }
+                              }}
+                              className="w-full rounded-lg border border-indigo-300 bg-white p-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-700 dark:bg-slate-800 dark:text-slate-100"
+                              placeholder="Tulis catatan..."
+                            />
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => saveNote(bug.id)}
+                                className="inline-flex items-center gap-1 rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                              >
+                                <Check className="h-3 w-3" />
+                                Simpan
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingNoteId(null)}
+                                className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => startEditNote(bug)}
+                            className="group flex w-full min-w-0 items-start gap-1.5 rounded-lg border border-transparent p-1 -m-1 text-left hover:border-slate-200 hover:bg-white dark:hover:border-slate-700 dark:hover:bg-slate-800 transition-colors"
+                            title="Klik untuk edit catatan"
+                          >
+                            <MessageSquare className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5 group-hover:text-indigo-500" />
+                            <span
+                              className={cn(
+                                'flex-1 min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] break-words text-xs leading-relaxed',
+                                bug.note
+                                  ? 'text-slate-700 dark:text-slate-200'
+                                  : 'text-slate-400 dark:text-slate-500 italic'
+                              )}
+                            >
+                              {bug.note || 'Tambah catatan...'}
+                            </span>
+                          </button>
+                        )}
+
+                        {!isDev && (onEditBug || onDeleteBug) && (
+                          <div className="flex items-center gap-1 pt-0.5">
+                            {onEditBug && (
+                              <button
+                                type="button"
+                                onClick={() => onEditBug(bug)}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
+                                title="Edit bug"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                Edit
+                              </button>
+                            )}
+                            {onDeleteBug && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteBug(bug)}
+                                className="inline-flex items-center rounded-md border border-slate-200 bg-white p-1 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-rose-800 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                                title="Hapus bug"
+                                aria-label={`Hapus ${bug.bug_code}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Mobile / Tablet Responsive Cards */}
+      <div className="lg:hidden space-y-3">
+        {bugs.map((bug) => {
+          const retestReady = isReadyForQaRetest(bug);
+          const isEditingNote = editingNoteId === bug.id;
+
+          return (
+            <div
+              key={String(bug.id)}
+              className={cn(
+                'rounded-2xl border bg-white p-4 shadow-xs space-y-3 dark:bg-slate-900',
+                retestReady
+                  ? 'border-violet-300 ring-1 ring-violet-200/70 dark:border-violet-700 dark:ring-violet-800/50'
+                  : 'border-slate-200 dark:border-slate-800'
+              )}
+            >
+              {/* Card Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold text-white dark:bg-slate-800">
+                    {bug.bug_code}
+                  </span>
+                  <PlatformBadge platform={bug.platform} />
+                </div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {formatTimestamp(bug.created_at)}
+                </span>
+              </div>
+
+              {/* Actual & Expected (Separate lines) */}
+              <div className="space-y-2 text-xs leading-relaxed">
+                <div className="rounded-xl bg-rose-50/70 border border-rose-100 p-2.5 dark:bg-rose-950/30 dark:border-rose-900/50">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300 mb-1">
+                    Actual
+                  </div>
+                  <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-800 dark:text-slate-200">
+                    {bug.actual_result}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-emerald-50/70 border border-emerald-100 p-2.5 dark:bg-emerald-950/30 dark:border-emerald-900/50">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 mb-1">
+                    Expected
+                  </div>
+                  <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-700 dark:text-slate-300">
+                    {bug.expected_result}
+                  </p>
+                </div>
+              </div>
+
+              {/* Media & Reference */}
+              {(bug.documentation.length > 0 || bug.reference_url) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <DocumentationStrip bug={bug} onOpenMedia={onOpenMedia} />
+                  {bug.reference_url && <ReferenceButton url={bug.reference_url} />}
+                </div>
+              )}
+
+              {/* Inline Status Pickers */}
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="space-y-1">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Priority
+                  </span>
+                  <StatusSelectBadge
+                    ariaLabel={`Priority ${bug.bug_code}`}
+                    value={bug.priority}
+                    options={PRIORITIES}
+                    styles={PRIORITY_BADGE_STYLES}
+                    disabled={isDev}
+                    onChange={(next: Priority) =>
+                      onInlineUpdate(bug.id, { priority: next })
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Dev Status
+                  </span>
+                  <StatusSelectBadge
+                    ariaLabel={`Dev Status ${bug.bug_code}`}
+                    value={bug.dev_status}
+                    options={DEV_STATUSES}
+                    styles={DEV_STATUS_BADGE_STYLES}
+                    onChange={(next: DevStatus) =>
+                      onInlineUpdate(bug.id, { dev_status: next })
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    QA Status
+                  </span>
+                  <StatusSelectBadge
+                    ariaLabel={`QA Status ${bug.bug_code}`}
+                    value={bug.qa_status}
+                    options={QA_STATUSES}
+                    styles={QA_STATUS_BADGE_STYLES}
+                    disabled={isDev}
+                    onChange={(next: QaStatus) =>
+                      onInlineUpdate(bug.id, { qa_status: next })
+                    }
+                  />
+                </div>
+              </div>
+
+              {/* Note & Actions */}
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                {isEditingNote ? (
+                  <div className="space-y-1.5">
+                    <textarea
+                      rows={3}
+                      autoFocus
+                      value={noteDraft}
+                      onChange={(e) => setNoteDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                          saveNote(bug.id);
+                        } else if (e.key === 'Escape') {
+                          setEditingNoteId(null);
+                        }
+                      }}
+                      className="w-full rounded-lg border border-indigo-300 bg-white p-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-700 dark:bg-slate-800 dark:text-slate-100"
+                      placeholder="Tulis catatan..."
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => saveNote(bug.id)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        Simpan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingNoteId(null)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => startEditNote(bug)}
+                      className="group flex items-start gap-1.5 text-left flex-1 min-w-0 rounded-lg p-1 -m-1 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      title="Klik untuk edit catatan"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5 group-hover:text-indigo-500" />
+                      <span
+                        className={cn(
+                          'flex-1 min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] break-words text-xs leading-relaxed',
+                          bug.note
+                            ? 'text-slate-700 dark:text-slate-200'
+                            : 'text-slate-400 dark:text-slate-500 italic'
+                        )}
+                      >
+                        {bug.note || 'Tambah catatan...'}
+                      </span>
+                    </button>
+
+                    {!isDev && (onEditBug || onDeleteBug) && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {onEditBug && (
+                          <button
+                            type="button"
+                            onClick={() => onEditBug(bug)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            Edit
+                          </button>
+                        )}
+                        {onDeleteBug && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteBug(bug)}
+                            className="inline-flex items-center rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:border-slate-700 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                            aria-label={`Hapus ${bug.bug_code}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}

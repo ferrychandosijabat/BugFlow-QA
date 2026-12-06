@@ -1,0 +1,816 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  ArrowLeft,
+  Bug as BugIcon,
+  Check,
+  CheckCircle2,
+  Code2,
+  Copy,
+  Download,
+  Filter,
+  Loader2,
+  PauseCircle,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  ShieldCheck,
+  Wrench,
+  X,
+} from 'lucide-react';
+import {
+  DEV_STATUSES,
+  PLATFORMS,
+  PRIORITIES,
+  QA_STATUSES,
+  isNeedDevFix,
+  isOnHold,
+  isReadyForQaRetest,
+  type Bug,
+  type CreateBugInput,
+  type DevAllowedPatch,
+  type DevStatus,
+  type Platform,
+  type Priority,
+  type Project,
+  type QaStatus,
+  type QuickFilter,
+  type UserRole,
+} from '@/types/bugflow';
+import {
+  createBug,
+  deleteBug,
+  devUpdateBug,
+  getProjectByDevToken,
+  getProjectByToken,
+  listBugs,
+  subscribeToProjectBugs,
+  updateBug,
+  verifyDevProjectPin,
+  verifyProjectPin,
+} from '@/lib/repository';
+import { cn, exportBugsToCsv } from '@/lib/utils';
+import { useToast } from '@/components/ToastProvider';
+import { ThemeToggle } from '@/components/ThemeProvider';
+import { BugTable } from '@/components/BugTable';
+import { BugFormDrawer } from '@/components/BugFormDrawer';
+import { MediaLightboxModal } from '@/components/MediaLightboxModal';
+import { PinGate } from '@/components/PinGate';
+import { SetupGuideModal } from '@/components/SetupGuideModal';
+
+interface ProjectTrackerViewProps {
+  mode: UserRole;
+  token: string;
+}
+
+export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
+  const toast = useToast();
+  const isDev = mode === 'dev';
+
+  const [project, setProject] = useState<Project | null>(null);
+  const [bugs, setBugs] = useState<Bug[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [pinUnlocked, setPinUnlocked] = useState(false);
+
+  // Filters & search
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [platformFilter, setPlatformFilter] = useState<Platform | 'ALL'>('ALL');
+  const [priorityFilter, setPriorityFilter] = useState<Priority | 'ALL'>('ALL');
+  const [devStatusFilter, setDevStatusFilter] = useState<DevStatus | 'ALL'>('ALL');
+  const [qaStatusFilter, setQaStatusFilter] = useState<QaStatus | 'ALL'>('ALL');
+
+  // Modals / Drawers
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingBug, setEditingBug] = useState<Bug | null>(null);
+  const [lightboxState, setLightboxState] = useState<{
+    bug: Bug | null;
+    index: number;
+  }>({ bug: null, index: 0 });
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [copiedLinkType, setCopiedLinkType] = useState<'dev' | 'qa' | null>(null);
+
+  const fetchBugs = useCallback(
+    async (projectId: string) => {
+      try {
+        const data = await listBugs(projectId);
+        setBugs(data);
+      } catch (err) {
+        toast.error(
+          'Gagal menyinkronkan bug',
+          err instanceof Error ? err.message : 'Coba muat ulang halaman.'
+        );
+      }
+    },
+    [toast]
+  );
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+
+    const init = async () => {
+      setLoading(true);
+      try {
+        const proj = isDev
+          ? await getProjectByDevToken(token)
+          : await getProjectByToken(token);
+        if (!active) return;
+
+        if (!proj) {
+          setNotFound(true);
+          setLoading(false);
+          return;
+        }
+
+        setProject(proj);
+
+        const isPinProtected = Boolean(proj.has_pin || proj.access_pin);
+        if (!isPinProtected) {
+          setPinUnlocked(true);
+        } else {
+          const unlocked =
+            typeof window !== 'undefined' &&
+            window.sessionStorage.getItem(`bugflow_unlocked_${mode}_${token}`) === 'true';
+          setPinUnlocked(unlocked);
+        }
+
+        const initialBugs = await listBugs(proj.id);
+        if (!active) return;
+        setBugs(initialBugs);
+      } catch (err) {
+        if (!active) return;
+        toast.error(
+          'Gagal membuka proyek',
+          err instanceof Error ? err.message : 'Periksa koneksi.'
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    void init();
+    return () => {
+      active = false;
+    };
+  }, [token, mode, isDev, toast]);
+
+  useEffect(() => {
+    if (!project?.id) return;
+    const unsubscribe = subscribeToProjectBugs(project.id, () => {
+      void fetchBugs(project.id);
+    });
+    return unsubscribe;
+  }, [project?.id, fetchBugs]);
+
+  useEffect(() => {
+    if (isDev || !project || !pinUnlocked) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (drawerOpen || lightboxState.bug || settingsOpen) return;
+
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+
+      if (e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setEditingBug(null);
+        setDrawerOpen(true);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isDev, project, pinUnlocked, drawerOpen, lightboxState.bug, settingsOpen]);
+
+  const counts = useMemo(() => {
+    let needDevFix = 0;
+    let readyForRetest = 0;
+    let onHold = 0;
+    let completed = 0;
+    for (const b of bugs) {
+      if (isNeedDevFix(b)) needDevFix += 1;
+      if (isReadyForQaRetest(b)) readyForRetest += 1;
+      if (isOnHold(b)) onHold += 1;
+      if (b.qa_status === 'Done') completed += 1;
+    }
+    return {
+      all: bugs.length,
+      needDevFix,
+      readyForRetest,
+      onHold,
+      completed,
+    };
+  }, [bugs]);
+
+  const filteredBugs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return bugs.filter((bug) => {
+      if (quickFilter === 'need_dev_fix' && !isNeedDevFix(bug)) return false;
+      if (quickFilter === 'ready_for_retest' && !isReadyForQaRetest(bug)) return false;
+      if (quickFilter === 'on_hold' && !isOnHold(bug)) return false;
+      if (quickFilter === 'completed' && bug.qa_status !== 'Done') return false;
+
+      if (platformFilter !== 'ALL' && bug.platform !== platformFilter) return false;
+      if (priorityFilter !== 'ALL' && bug.priority !== priorityFilter) return false;
+      if (devStatusFilter !== 'ALL' && bug.dev_status !== devStatusFilter) return false;
+      if (qaStatusFilter !== 'ALL' && bug.qa_status !== qaStatusFilter) return false;
+
+      if (q) {
+        const haystack = [
+          bug.bug_code,
+          bug.actual_result,
+          bug.expected_result,
+          bug.note ?? '',
+          bug.platform,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+
+      return true;
+    });
+  }, [
+    bugs,
+    quickFilter,
+    searchQuery,
+    platformFilter,
+    priorityFilter,
+    devStatusFilter,
+    qaStatusFilter,
+  ]);
+
+  const hasActiveSecondaryFilters =
+    Boolean(searchQuery.trim()) ||
+    platformFilter !== 'ALL' ||
+    priorityFilter !== 'ALL' ||
+    devStatusFilter !== 'ALL' ||
+    qaStatusFilter !== 'ALL';
+
+  const resetAllFilters = () => {
+    setQuickFilter('all');
+    setSearchQuery('');
+    setPlatformFilter('ALL');
+    setPriorityFilter('ALL');
+    setDevStatusFilter('ALL');
+    setQaStatusFilter('ALL');
+  };
+
+  const handleCopyDevLink = async () => {
+    const devTok = isDev ? token : project?.dev_token;
+    if (!devTok) return;
+    const url = `${window.location.origin}/d/${devTok}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLinkType('dev');
+      toast.success('Dev Link disalin!');
+      setTimeout(() => setCopiedLinkType(null), 2000);
+    } catch {
+      toast.info('Salin URL Developer:', url);
+    }
+  };
+
+  const handleCopyQaLink = async () => {
+    const url = window.location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLinkType('qa');
+      toast.success('QA Link disalin!');
+      setTimeout(() => setCopiedLinkType(null), 2000);
+    } catch {
+      toast.info('Salin URL QA:', url);
+    }
+  };
+
+  const handleSaveBug = async (
+    payload: CreateBugInput,
+    editingBugId?: number | string
+  ) => {
+    if (!project || isDev) return;
+    if (editingBugId !== undefined) {
+      const updated = await updateBug(editingBugId, payload);
+      setBugs((prev) => prev.map((b) => (b.id === editingBugId ? updated : b)));
+      toast.success(`${updated.bug_code} diperbarui`);
+    } else {
+      const created = await createBug(project.id, payload);
+      setBugs((prev) => [created, ...prev]);
+      toast.success(`${created.bug_code} ditambahkan`);
+    }
+  };
+
+  const handleInlineUpdate = async (
+    bugId: number | string,
+    patch: Partial<Pick<Bug, 'priority' | 'dev_status' | 'qa_status' | 'note'>>
+  ) => {
+    if (!project) return;
+    const previous = bugs.find((b) => b.id === bugId);
+    if (!previous) return;
+
+    if (isDev) {
+      const devPatch: DevAllowedPatch = {};
+      if ('dev_status' in patch && patch.dev_status !== undefined) {
+        devPatch.dev_status = patch.dev_status;
+      }
+      if ('note' in patch && patch.note !== undefined) {
+        devPatch.note = patch.note;
+      }
+      if (Object.keys(devPatch).length === 0) return;
+
+      const optimisticBug: Bug = {
+        ...previous,
+        ...devPatch,
+        updated_at: new Date().toISOString(),
+      };
+      setBugs((prev) => prev.map((b) => (b.id === bugId ? optimisticBug : b)));
+
+      try {
+        const persisted = await devUpdateBug(token, project.id, bugId, devPatch);
+        setBugs((prev) => prev.map((b) => (b.id === bugId ? persisted : b)));
+      } catch (err) {
+        setBugs((prev) => prev.map((b) => (b.id === bugId ? previous : b)));
+        toast.error(
+          'Gagal menyimpan',
+          err instanceof Error ? err.message : 'Perubahan dikembalikan.'
+        );
+      }
+      return;
+    }
+
+    const effectivePatch: Partial<Bug> = { ...patch };
+    if (patch.qa_status === 'Failed' && previous.dev_status === 'Done Fixing') {
+      effectivePatch.dev_status = 'Need to Fix';
+    }
+
+    const optimisticBug: Bug = {
+      ...previous,
+      ...effectivePatch,
+      updated_at: new Date().toISOString(),
+    };
+    setBugs((prev) => prev.map((b) => (b.id === bugId ? optimisticBug : b)));
+
+    try {
+      const persisted = await updateBug(bugId, effectivePatch);
+      setBugs((prev) => prev.map((b) => (b.id === bugId ? persisted : b)));
+      if (effectivePatch.dev_status === 'Need to Fix' && patch.qa_status === 'Failed') {
+        toast.info(`${previous.bug_code} dibuka ulang`, 'Dev Status → Need to Fix.');
+      }
+    } catch (err) {
+      setBugs((prev) => prev.map((b) => (b.id === bugId ? previous : b)));
+      toast.error(
+        'Gagal menyimpan',
+        err instanceof Error ? err.message : 'Perubahan dikembalikan.'
+      );
+    }
+  };
+
+  const handleDeleteBug = async (bug: Bug) => {
+    if (isDev) return;
+    const confirmed = window.confirm(`Hapus ${bug.bug_code}?`);
+    if (!confirmed) return;
+
+    const prevBugs = bugs;
+    setBugs((prev) => prev.filter((b) => b.id !== bug.id));
+    try {
+      await deleteBug(bug.id);
+      toast.success(`${bug.bug_code} dihapus`);
+    } catch (err) {
+      setBugs(prevBugs);
+      toast.error(
+        'Gagal menghapus',
+        err instanceof Error ? err.message : 'Terjadi kesalahan.'
+      );
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+        <div className="flex items-center gap-2.5 text-sm font-medium text-slate-600 dark:text-slate-300">
+          <Loader2 className="h-5 w-5 animate-spin text-indigo-600 dark:text-indigo-400" />
+          Memuat proyek...
+        </div>
+      </div>
+    );
+  }
+
+  if (notFound || !project) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 dark:bg-slate-950">
+        <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+            Proyek Tidak Ditemukan
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
+            Tautan tidak valid atau belum tersedia.
+          </p>
+          {!isDev && (
+            <Link
+              href="/"
+              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Kembali
+            </Link>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if ((project.has_pin || project.access_pin) && !pinUnlocked) {
+    return (
+      <PinGate
+        projectName={project.name}
+        onVerifyPin={(pin) =>
+          isDev ? verifyDevProjectPin(token, pin) : verifyProjectPin(token, pin)
+        }
+        onUnlock={() => {
+          window.sessionStorage.setItem(`bugflow_unlocked_${mode}_${token}`, 'true');
+          setPinUnlocked(true);
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
+      {/* Clean Decluttered Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {!isDev && (
+              <Link
+                href="/"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white shrink-0"
+                title="Daftar Proyek"
+                aria-label="Kembali ke Daftar Proyek"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </Link>
+            )}
+            <div
+              className={cn(
+                'hidden sm:flex h-8 w-8 items-center justify-center rounded-xl text-white shrink-0',
+                isDev ? 'bg-slate-900 dark:bg-slate-700' : 'bg-indigo-600'
+              )}
+            >
+              {isDev ? <Code2 className="h-4 w-4" /> : <BugIcon className="h-4 w-4" />}
+            </div>
+            <h1 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate">
+              {project.name}
+            </h1>
+            <span
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold shrink-0',
+                isDev
+                  ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300'
+                  : 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-300'
+              )}
+            >
+              {isDev ? <Code2 className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
+              {isDev ? 'Dev' : 'QA'}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <ThemeToggle />
+
+            {!isDev && (
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                title="Pengaturan"
+                aria-label="Pengaturan"
+              >
+                <Settings className="h-4 w-4" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleCopyDevLink}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/70 dark:bg-indigo-950/50 dark:text-indigo-300 dark:hover:bg-indigo-900/50 transition-colors"
+              title="Salin link Developer"
+            >
+              {copiedLinkType === 'dev' ? (
+                <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              <span>{copiedLinkType === 'dev' ? 'Tersalin' : 'Dev Link'}</span>
+            </button>
+
+            {!isDev && (
+              <button
+                type="button"
+                onClick={handleCopyQaLink}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 transition-colors"
+                title="Salin link QA"
+              >
+                {copiedLinkType === 'qa' ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+                )}
+                <span className="hidden sm:inline">
+                  {copiedLinkType === 'qa' ? 'Tersalin' : 'QA Link'}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                exportBugsToCsv(project.name, filteredBugs);
+                toast.success('CSV diunduh', `${filteredBugs.length} bug diekspor.`);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 transition-colors"
+              title="Export CSV"
+            >
+              <Download className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+              <span className="hidden sm:inline">CSV</span>
+            </button>
+
+            {!isDev && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingBug(null);
+                  setDrawerOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 shadow-xs transition-colors"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Bug</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 sm:px-6 py-4 space-y-3.5">
+        {/* Quick Filter Tabs (All, Need Fix, Retest, On Hold, Completed) */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setQuickFilter('all')}
+            className={cn(
+              'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all',
+              quickFilter === 'all'
+                ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+            )}
+          >
+            <span>All</span>
+            <span
+              className={cn(
+                'rounded-full px-1.5 py-0.5 text-[11px] font-bold',
+                quickFilter === 'all'
+                  ? 'bg-white/20 text-white dark:bg-slate-900/15 dark:text-slate-900'
+                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              )}
+            >
+              {counts.all}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setQuickFilter('need_dev_fix')}
+            className={cn(
+              'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all',
+              quickFilter === 'need_dev_fix'
+                ? 'border-rose-600 bg-rose-600 text-white'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-rose-50 hover:border-rose-200 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-rose-950/40 dark:hover:border-rose-800'
+            )}
+          >
+            <Wrench className="h-3.5 w-3.5" />
+            <span>Need Fix</span>
+            <span
+              className={cn(
+                'rounded-full px-1.5 py-0.5 text-[11px] font-bold',
+                quickFilter === 'need_dev_fix'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-rose-50 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
+              )}
+            >
+              {counts.needDevFix}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setQuickFilter('ready_for_retest')}
+            className={cn(
+              'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all',
+              quickFilter === 'ready_for_retest'
+                ? 'border-violet-600 bg-violet-600 text-white'
+                : 'border-violet-200 bg-violet-50/70 text-violet-800 hover:bg-violet-100 dark:border-violet-800/70 dark:bg-violet-950/40 dark:text-violet-300 dark:hover:bg-violet-900/50'
+            )}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Retest</span>
+            <span
+              className={cn(
+                'rounded-full px-1.5 py-0.5 text-[11px] font-bold',
+                quickFilter === 'ready_for_retest'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-violet-200/80 text-violet-900 dark:bg-violet-900/70 dark:text-violet-200'
+              )}
+            >
+              {counts.readyForRetest}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setQuickFilter('on_hold')}
+            className={cn(
+              'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all',
+              quickFilter === 'on_hold'
+                ? 'border-amber-600 bg-amber-600 text-white'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-amber-50 hover:border-amber-200 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-amber-950/40 dark:hover:border-amber-800'
+            )}
+          >
+            <PauseCircle className="h-3.5 w-3.5" />
+            <span>On Hold</span>
+            <span
+              className={cn(
+                'rounded-full px-1.5 py-0.5 text-[11px] font-bold',
+                quickFilter === 'on_hold'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300'
+              )}
+            >
+              {counts.onHold}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setQuickFilter('completed')}
+            className={cn(
+              'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all',
+              quickFilter === 'completed'
+                ? 'border-emerald-600 bg-emerald-600 text-white'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-emerald-50 hover:border-emerald-200 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-emerald-950/40 dark:hover:border-emerald-800'
+            )}
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            <span>Completed</span>
+            <span
+              className={cn(
+                'rounded-full px-1.5 py-0.5 text-[11px] font-bold',
+                quickFilter === 'completed'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+              )}
+            >
+              {counts.completed}
+            </span>
+          </button>
+        </div>
+
+        {/* Multi-Filter & Search Toolbar */}
+        <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari bug..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Filter className="h-3.5 w-3.5 text-slate-400 hidden sm:block" />
+
+            <select
+              aria-label="Filter Platform"
+              value={platformFilter}
+              onChange={(e) => setPlatformFilter(e.target.value as Platform | 'ALL')}
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <option value="ALL">Platform</option>
+              {PLATFORMS.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter Priority"
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value as Priority | 'ALL')}
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <option value="ALL">Priority</option>
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter Dev Status"
+              value={devStatusFilter}
+              onChange={(e) => setDevStatusFilter(e.target.value as DevStatus | 'ALL')}
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <option value="ALL">Dev Status</option>
+              {DEV_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter QA Status"
+              value={qaStatusFilter}
+              onChange={(e) => setQaStatusFilter(e.target.value as QaStatus | 'ALL')}
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <option value="ALL">QA Status</option>
+              {QA_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+
+            {(hasActiveSecondaryFilters || quickFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Table / Mobile Cards */}
+        <BugTable
+          bugs={filteredBugs}
+          role={mode}
+          onOpenMedia={(bug, index) => setLightboxState({ bug, index })}
+          onEditBug={
+            isDev
+              ? undefined
+              : (bug) => {
+                  setEditingBug(bug);
+                  setDrawerOpen(true);
+                }
+          }
+          onDeleteBug={isDev ? undefined : handleDeleteBug}
+          onInlineUpdate={handleInlineUpdate}
+        />
+      </main>
+
+      {!isDev && (
+        <>
+          <BugFormDrawer
+            open={drawerOpen}
+            projectId={project.id}
+            editingBug={editingBug}
+            onClose={() => {
+              setDrawerOpen(false);
+              setEditingBug(null);
+            }}
+            onSubmit={handleSaveBug}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+          <SetupGuideModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+        </>
+      )}
+
+      <MediaLightboxModal
+        bug={lightboxState.bug}
+        initialIndex={lightboxState.index}
+        onClose={() => setLightboxState({ bug: null, index: 0 })}
+      />
+    </div>
+  );
+}
