@@ -431,7 +431,7 @@ export function BugTable({
                               Expected
                             </span>
                           </div>
-                          <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-600 dark:text-slate-400">
+                          <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-700 dark:text-slate-200">
                             {bug.expected_result}
                           </p>
                         </div>
@@ -630,7 +630,7 @@ export function BugTable({
                   <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 mb-1">
                     Expected
                   </div>
-                  <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-700 dark:text-slate-300">
+                  <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-700 dark:text-slate-200">
                     {bug.expected_result}
                   </p>
                 </div>
