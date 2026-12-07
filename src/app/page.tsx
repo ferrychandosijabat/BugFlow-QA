@@ -5,17 +5,31 @@ import Link from 'next/link';
 import {
   ArrowRight,
   Bug as BugIcon,
+  Clock,
   Copy,
   FolderPlus,
   Lock,
+  Palette,
   Settings,
 } from 'lucide-react';
-import type { Project } from '@/types/bugflow';
-import { createProject, listProjects } from '@/lib/repository';
-import { formatTimestamp } from '@/lib/utils';
+import { PROJECT_CARD_COLORS, type Project } from '@/types/bugflow';
+import { createProject, listBugs, listProjects } from '@/lib/repository';
+import { cn, formatTimestamp } from '@/lib/utils';
 import { useToast } from '@/components/ToastProvider';
 import { ThemeToggle } from '@/components/ThemeProvider';
 import { SetupGuideModal } from '@/components/SetupGuideModal';
+
+const PROJECT_COLORS_STORAGE_KEY = 'bugflow_project_colors_v1';
+
+function getStoredProjectColors(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(PROJECT_COLORS_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
 
 export default function HomePage() {
   const toast = useToast();
@@ -26,13 +40,48 @@ export default function HomePage() {
 
   const [newName, setNewName] = useState('');
   const [newPin, setNewPin] = useState('');
+  const [newColor, setNewColor] = useState<string>('default');
   const [creating, setCreating] = useState(false);
+
+  const [projectColors, setProjectColors] = useState<Record<string, string>>({});
+  const [openColorPickerId, setOpenColorPickerId] = useState<string | null>(null);
+  const [inProgressCounts, setInProgressCounts] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    setProjectColors(getStoredProjectColors());
+  }, []);
+
+  const updateProjectColor = (projectId: string, colorId: string) => {
+    setProjectColors((prev) => {
+      const next = { ...prev, [projectId]: colorId };
+      try {
+        window.localStorage.setItem(PROJECT_COLORS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+    setOpenColorPickerId(null);
+  };
 
   const loadProjects = useCallback(async () => {
     setLoading(true);
     try {
       const data = await listProjects();
       setProjects(data);
+
+      const countEntries = await Promise.all(
+        data.map(async (proj) => {
+          try {
+            const bugs = await listBugs(proj.id);
+            const count = bugs.filter((b) => b.qa_status !== 'Done').length;
+            return [proj.id, count] as const;
+          } catch {
+            return [proj.id, 0] as const;
+          }
+        })
+      );
+      setInProgressCounts(Object.fromEntries(countEntries));
     } catch (err) {
       toast.error(
         'Gagal memuat proyek',
@@ -58,8 +107,13 @@ export default function HomePage() {
         access_pin: newPin.trim() || null,
       });
       setProjects((prev) => [created, ...prev]);
+      setInProgressCounts((prev) => ({ ...prev, [created.id]: 0 }));
+      if (newColor !== 'default') {
+        updateProjectColor(created.id, newColor);
+      }
       setNewName('');
       setNewPin('');
+      setNewColor('default');
       setCreateOpen(false);
       toast.success('Proyek dibuat', created.name);
     } catch (err) {
@@ -167,57 +221,117 @@ export default function HomePage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {projects.map((project) => (
-              <div
-                key={project.id}
-                className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:border-indigo-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-700 transition-all"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <h2 className="text-base font-bold text-slate-900 group-hover:text-indigo-700 dark:text-white dark:group-hover:text-indigo-400 transition-colors">
-                      {project.name}
-                    </h2>
-                    {(project.has_pin || project.access_pin) && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300 shrink-0">
-                        <Lock className="h-3 w-3" />
-                        PIN
+            {projects.map((project) => {
+              const selectedColorId = projectColors[project.id] ?? 'default';
+              const colorPreset =
+                PROJECT_CARD_COLORS.find((c) => c.id === selectedColorId) ??
+                PROJECT_CARD_COLORS[0];
+              const onProgressCount = inProgressCounts[project.id] ?? 0;
+              const isPickerOpen = openColorPickerId === project.id;
+
+              return (
+                <div
+                  key={project.id}
+                  className={cn(
+                    'group flex flex-col justify-between rounded-2xl border p-5 shadow-xs hover:shadow-md transition-all',
+                    colorPreset.cardClass
+                  )}
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <h2 className="text-base font-bold text-slate-900 group-hover:text-indigo-700 dark:text-white dark:group-hover:text-indigo-400 transition-colors">
+                        {project.name}
+                      </h2>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {(project.has_pin || project.access_pin) && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300">
+                            <Lock className="h-3 w-3" />
+                            PIN
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenColorPickerId(isPickerOpen ? null : project.id)
+                          }
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/80 bg-white/70 text-slate-500 hover:bg-white hover:text-slate-800 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors"
+                          title="Pilih warna kontainer proyek"
+                          aria-label={`Pilih warna ${project.name}`}
+                        >
+                          <Palette className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400">
+                      <span>{formatTimestamp(project.created_at)}</span>
+                      <span className="text-slate-300 dark:text-slate-700">•</span>
+                      <span
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                          onProgressCount > 0
+                            ? 'bg-amber-100/80 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                            : 'bg-emerald-100/80 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                        )}
+                      >
+                        <Clock className="h-3 w-3" />
+                        {onProgressCount > 0
+                          ? `${onProgressCount} bug on progress`
+                          : '0 bug on progress'}
                       </span>
+                    </div>
+
+                    {isPickerOpen && (
+                      <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/90 p-2 dark:border-slate-700/90 dark:bg-slate-900/90">
+                        {PROJECT_CARD_COLORS.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => updateProjectColor(project.id, preset.id)}
+                            title={preset.label}
+                            aria-label={`Warna ${preset.label}`}
+                            className={cn(
+                              'h-5 w-5 rounded-full border transition-transform hover:scale-110',
+                              preset.swatchClass,
+                              selectedColorId === preset.id &&
+                                'ring-2 ring-indigo-500 ring-offset-1 dark:ring-offset-slate-900'
+                            )}
+                          />
+                        ))}
+                      </div>
                     )}
                   </div>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    {formatTimestamp(project.created_at)}
-                  </p>
-                </div>
 
-                <div className="mt-5 flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                  <Link
-                    href={`/p/${project.share_token}`}
-                    className="inline-flex flex-1 min-w-[120px] items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-600 dark:bg-indigo-600 dark:hover:bg-indigo-500 transition-colors"
-                  >
-                    Buka
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyDevLink(project.dev_token, project.name)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/70 dark:bg-indigo-950/50 dark:text-indigo-300 dark:hover:bg-indigo-900/50 transition-colors"
-                    title="Salin link khusus Developer"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    Dev Link
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyQaLink(project.share_token, project.name)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 transition-colors"
-                    title="Salin link akses penuh QA"
-                  >
-                    <Copy className="h-3.5 w-3.5 text-slate-400" />
-                    QA Link
-                  </button>
+                  <div className="mt-5 flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200/70 dark:border-slate-800/80">
+                    <Link
+                      href={`/p/${project.share_token}`}
+                      className="inline-flex flex-1 min-w-[120px] items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-600 dark:bg-indigo-600 dark:hover:bg-indigo-500 transition-colors"
+                    >
+                      Buka
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyDevLink(project.dev_token, project.name)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/70 dark:bg-indigo-950/50 dark:text-indigo-300 dark:hover:bg-indigo-900/50 transition-colors"
+                      title="Salin link khusus Developer"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      Dev Link
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyQaLink(project.share_token, project.name)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 transition-colors"
+                      title="Salin link akses penuh QA"
+                    >
+                      <Copy className="h-3.5 w-3.5 text-slate-400" />
+                      QA Link
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </main>
@@ -275,6 +389,29 @@ export default function HomePage() {
                   placeholder="Kosongkan jika tanpa PIN"
                   className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
+              </div>
+
+              <div>
+                <span className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-2">
+                  Warna Kontainer
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {PROJECT_CARD_COLORS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setNewColor(preset.id)}
+                      title={preset.label}
+                      aria-label={`Warna ${preset.label}`}
+                      className={cn(
+                        'h-6 w-6 rounded-full border transition-transform hover:scale-110',
+                        preset.swatchClass,
+                        newColor === preset.id &&
+                          'ring-2 ring-indigo-500 ring-offset-2 dark:ring-offset-slate-900'
+                      )}
+                    />
+                  ))}
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">

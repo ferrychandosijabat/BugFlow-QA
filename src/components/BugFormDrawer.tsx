@@ -62,12 +62,19 @@ export function BugFormDrawer({
   const [isDragging, setIsDragging] = useState(false);
   const [uploadingCount, setUploadingCount] = useState(0);
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiContext, setAiContext] = useState('');
+  const aiAbortRef = useRef<AbortController | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      aiAbortRef.current?.abort();
+      aiAbortRef.current = null;
+      return;
+    }
     setFormError('');
+    setAiContext('');
     if (editingBug) {
       setPlatform(editingBug.platform);
       setPriority(editingBug.priority);
@@ -167,15 +174,28 @@ export function BugFormDrawer({
 
   const firstImage = documentation.find((m) => m.type === 'image');
 
+  const handleCancelAi = () => {
+    if (aiAbortRef.current) {
+      aiAbortRef.current.abort();
+      aiAbortRef.current = null;
+    }
+  };
+
   const handleAiAutoFill = async () => {
     if (!firstImage) {
       toast.info('Tambahkan screenshot dahulu', 'Tempel (Ctrl+V) atau unggah minimal 1 gambar untuk memakai AI Auto-Fill.');
       return;
     }
 
+    aiAbortRef.current?.abort();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+
     setAiLoading(true);
     try {
       const { mimeType, data } = await mediaUrlToBase64(firstImage.url);
+      if (controller.signal.aborted) return;
+
       const savedKey = getSavedGeminiKey();
 
       const res = await fetch('/api/ai/analyze-screenshot', {
@@ -188,7 +208,9 @@ export function BugFormDrawer({
           imageBase64: data,
           mimeType,
           platform,
+          context: aiContext.trim() || undefined,
         }),
+        signal: controller.signal,
       });
 
       const json = (await res.json()) as {
@@ -216,8 +238,15 @@ export function BugFormDrawer({
 
       toast.success('Draft bug diisi oleh AI', 'Silakan tinjau atau sesuaikan sebelum menyimpan.');
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        toast.info('Analisis AI dibatalkan');
+        return;
+      }
       toast.error('AI Auto-Fill gagal', err instanceof Error ? err.message : 'Terjadi kesalahan.');
     } finally {
+      if (aiAbortRef.current === controller) {
+        aiAbortRef.current = null;
+      }
       setAiLoading(false);
     }
   };
@@ -295,29 +324,54 @@ export function BugFormDrawer({
 
           {/* Media Paste & Dropzone */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                 Documentation
               </label>
-              <button
-                type="button"
-                onClick={handleAiAutoFill}
-                disabled={aiLoading || !firstImage}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all border',
-                  firstImage
-                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white border-transparent hover:opacity-95 shadow-xs'
-                    : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700'
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleAiAutoFill}
+                  disabled={aiLoading || !firstImage}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all border',
+                    firstImage
+                      ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white border-transparent hover:opacity-95 shadow-xs'
+                      : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700'
+                  )}
+                >
+                  {aiLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {aiLoading ? 'Menganalisis...' : 'Auto-fill AI'}
+                </button>
+                {aiLoading && (
+                  <button
+                    type="button"
+                    onClick={handleCancelAi}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-800/80 dark:bg-rose-950/80 dark:text-rose-200 dark:hover:bg-rose-900/80"
+                    title="Batalkan analisis AI"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Batal
+                  </button>
                 )}
-              >
-                {aiLoading ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
-                )}
-                {aiLoading ? 'Menganalisis...' : 'Auto-fill AI'}
-              </button>
+              </div>
             </div>
+
+            {firstImage && (
+              <input
+                type="text"
+                value={aiContext}
+                onChange={(e) => setAiContext(e.target.value)}
+                disabled={aiLoading}
+                maxLength={200}
+                placeholder="Konteks singkat AI (opsional), misal: tombol checkout tidak responsif di mobile"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
+              />
+            )}
 
             <div
               onDragOver={(e) => {

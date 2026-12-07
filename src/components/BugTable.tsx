@@ -2,6 +2,9 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Check,
   ExternalLink,
   Figma,
@@ -37,6 +40,8 @@ import { StatusSelectBadge } from '@/components/StatusSelectBadge';
 interface BugTableProps {
   bugs: Bug[];
   role?: UserRole;
+  idSortOrder?: 'default' | 'asc' | 'desc';
+  onToggleIdSort?: () => void;
   onOpenMedia: (bug: Bug, startIndex: number) => void;
   onEditBug?: (bug: Bug) => void;
   onDeleteBug?: (bug: Bug) => void;
@@ -55,7 +60,8 @@ type ColumnKey =
   | 'priority'
   | 'dev_status'
   | 'qa_status'
-  | 'note';
+  | 'note'
+  | 'actions';
 
 const COL_WIDTHS_STORAGE_KEY = 'bugflow_col_widths_v1';
 
@@ -68,7 +74,8 @@ const DEFAULT_COL_WIDTHS: Record<ColumnKey, number> = {
   priority: 124,
   dev_status: 148,
   qa_status: 136,
-  note: 260,
+  note: 240,
+  actions: 112,
 };
 
 const MIN_COL_WIDTHS: Record<ColumnKey, number> = {
@@ -80,7 +87,8 @@ const MIN_COL_WIDTHS: Record<ColumnKey, number> = {
   priority: 108,
   dev_status: 128,
   qa_status: 112,
-  note: 180,
+  note: 170,
+  actions: 96,
 };
 
 const COLUMNS: Array<{ key: ColumnKey; label: string }> = [
@@ -93,6 +101,7 @@ const COLUMNS: Array<{ key: ColumnKey; label: string }> = [
   { key: 'dev_status', label: 'Dev Status' },
   { key: 'qa_status', label: 'QA Status' },
   { key: 'note', label: 'Note' },
+  { key: 'actions', label: 'Aksi' },
 ];
 
 function PlatformBadge({ platform }: { platform: Platform }) {
@@ -196,6 +205,8 @@ function DocumentationStrip({
 export function BugTable({
   bugs,
   role = 'qa',
+  idSortOrder = 'default',
+  onToggleIdSort,
   onOpenMedia,
   onEditBug,
   onDeleteBug,
@@ -208,6 +219,10 @@ export function BugTable({
   widthsRef.current = colWidths;
 
   const isDev = role === 'dev';
+  const showActionsColumn = !isDev && Boolean(onEditBug || onDeleteBug);
+  const visibleColumns = showActionsColumn
+    ? COLUMNS
+    : COLUMNS.filter((col) => col.key !== 'actions');
 
   useEffect(() => {
     try {
@@ -302,7 +317,7 @@ export function BugTable({
     );
   }
 
-  const totalTableWidth = COLUMNS.reduce((acc, col) => acc + colWidths[col.key], 0);
+  const totalTableWidth = visibleColumns.reduce((acc, col) => acc + colWidths[col.key], 0);
 
   return (
     <>
@@ -314,21 +329,39 @@ export function BugTable({
             style={{ width: `${totalTableWidth}px`, minWidth: '100%' }}
           >
             <colgroup>
-              {COLUMNS.map((col) => (
+              {visibleColumns.map((col) => (
                 <col key={col.key} style={{ width: `${colWidths[col.key]}px` }} />
               ))}
             </colgroup>
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-400">
-                {COLUMNS.map((col, idx) => (
+                {visibleColumns.map((col, idx) => (
                   <th
                     key={col.key}
                     className={cn(
                       'relative select-none py-3',
-                      idx === 0 ? 'pl-4 pr-3' : idx === COLUMNS.length - 1 ? 'pl-3 pr-4' : 'px-3'
+                      idx === 0 ? 'pl-4 pr-3' : idx === visibleColumns.length - 1 ? 'pl-3 pr-4' : 'px-3'
                     )}
                   >
-                    <span className="block truncate">{col.label}</span>
+                    {col.key === 'id' && onToggleIdSort ? (
+                      <button
+                        type="button"
+                        onClick={onToggleIdSort}
+                        className="inline-flex items-center gap-1 text-left font-bold uppercase tracking-wider hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                        title="Urutkan berdasarkan ID"
+                      >
+                        <span>{col.label}</span>
+                        {idSortOrder === 'asc' ? (
+                          <ArrowUp className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                        ) : idSortOrder === 'desc' ? (
+                          <ArrowDown className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                        ) : (
+                          <ArrowUpDown className="h-3 w-3 opacity-60" />
+                        )}
+                      </button>
+                    ) : (
+                      <span className="block truncate">{col.label}</span>
+                    )}
                     <div
                       role="separator"
                       aria-orientation="vertical"
@@ -456,9 +489,9 @@ export function BugTable({
                       />
                     </td>
 
-                    {/* Note (Full wrapping) & QA Actions */}
-                    <td className="py-3.5 pl-3 pr-4 min-w-0">
-                      <div className="space-y-2 min-w-0">
+                    {/* Note (Full wrapping) */}
+                    <td className={cn('py-3.5 min-w-0', showActionsColumn ? 'px-3' : 'pl-3 pr-4')}>
+                      <div className="min-w-0">
                         {isEditingNote ? (
                           <div className="space-y-1.5">
                             <textarea
@@ -514,35 +547,38 @@ export function BugTable({
                             </span>
                           </button>
                         )}
-
-                        {!isDev && (onEditBug || onDeleteBug) && (
-                          <div className="flex items-center gap-1 pt-0.5">
-                            {onEditBug && (
-                              <button
-                                type="button"
-                                onClick={() => onEditBug(bug)}
-                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
-                                title="Edit bug"
-                              >
-                                <Pencil className="h-3 w-3" />
-                                Edit
-                              </button>
-                            )}
-                            {onDeleteBug && (
-                              <button
-                                type="button"
-                                onClick={() => onDeleteBug(bug)}
-                                className="inline-flex items-center rounded-md border border-slate-200 bg-white p-1 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-rose-800 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-                                title="Hapus bug"
-                                aria-label={`Hapus ${bug.bug_code}`}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        )}
                       </div>
                     </td>
+
+                    {/* Dedicated Bug Report Actions Column */}
+                    {showActionsColumn && (
+                      <td className="py-3.5 pl-3 pr-4">
+                        <div className="flex items-center gap-1.5">
+                          {onEditBug && (
+                            <button
+                              type="button"
+                              onClick={() => onEditBug(bug)}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
+                              title={`Edit ${bug.bug_code}`}
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Edit
+                            </button>
+                          )}
+                          {onDeleteBug && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteBug(bug)}
+                              className="inline-flex items-center rounded-md border border-slate-200 bg-white p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-rose-800 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                              title={`Hapus report ${bug.bug_code}`}
+                              aria-label={`Hapus report ${bug.bug_code}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -656,7 +692,7 @@ export function BugTable({
                 </div>
               </div>
 
-              {/* Note & Actions */}
+              {/* Note */}
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
                 {isEditingNote ? (
                   <div className="space-y-1.5">
@@ -694,53 +730,53 @@ export function BugTable({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => startEditNote(bug)}
-                      className="group flex items-start gap-1.5 text-left flex-1 min-w-0 rounded-lg p-1 -m-1 hover:bg-slate-50 dark:hover:bg-slate-800"
-                      title="Klik untuk edit catatan"
+                  <button
+                    type="button"
+                    onClick={() => startEditNote(bug)}
+                    className="group flex w-full items-start gap-1.5 text-left rounded-lg p-1 -m-1 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    title="Klik untuk edit catatan"
+                  >
+                    <MessageSquare className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5 group-hover:text-indigo-500" />
+                    <span
+                      className={cn(
+                        'flex-1 min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] break-words text-xs leading-relaxed',
+                        bug.note
+                          ? 'text-slate-700 dark:text-slate-200'
+                          : 'text-slate-400 dark:text-slate-500 italic'
+                      )}
                     >
-                      <MessageSquare className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5 group-hover:text-indigo-500" />
-                      <span
-                        className={cn(
-                          'flex-1 min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] break-words text-xs leading-relaxed',
-                          bug.note
-                            ? 'text-slate-700 dark:text-slate-200'
-                            : 'text-slate-400 dark:text-slate-500 italic'
-                        )}
-                      >
-                        {bug.note || 'Tambah catatan...'}
-                      </span>
-                    </button>
-
-                    {!isDev && (onEditBug || onDeleteBug) && (
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {onEditBug && (
-                          <button
-                            type="button"
-                            onClick={() => onEditBug(bug)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                          >
-                            <Pencil className="h-3 w-3" />
-                            Edit
-                          </button>
-                        )}
-                        {onDeleteBug && (
-                          <button
-                            type="button"
-                            onClick={() => onDeleteBug(bug)}
-                            className="inline-flex items-center rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:border-slate-700 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-                            aria-label={`Hapus ${bug.bug_code}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                      {bug.note || 'Tambah catatan...'}
+                    </span>
+                  </button>
                 )}
               </div>
+
+              {/* Card Footer Actions (Separated from Note) */}
+              {!isDev && (onEditBug || onDeleteBug) && (
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  {onEditBug && (
+                    <button
+                      type="button"
+                      onClick={() => onEditBug(bug)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Edit Bug
+                    </button>
+                  )}
+                  {onDeleteBug && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteBug(bug)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-800/80 dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-900/60"
+                      aria-label={`Hapus report ${bug.bug_code}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Hapus Bug
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}

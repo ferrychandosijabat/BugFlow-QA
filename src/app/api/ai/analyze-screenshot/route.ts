@@ -5,6 +5,7 @@ interface AnalyzeRequestBody {
   imageBase64?: string;
   mimeType?: string;
   platform?: string;
+  context?: string;
 }
 
 interface AiDraftResponse {
@@ -59,18 +60,20 @@ export async function POST(req: NextRequest) {
 
     const mimeType = body.mimeType || 'image/png';
     const platformHint = body.platform || 'Website';
+    const userContext = typeof body.context === 'string' ? body.context.trim().slice(0, 300) : '';
 
     const prompt = [
-      'Kamu adalah Senior QA Engineer yang sedang membuat laporan bug ringkas dan presisi.',
+      'Kamu adalah Senior QA Engineer yang membuat laporan bug ringkas dan presisi.',
       `Analisis screenshot UI berikut untuk platform "${platformHint}".`,
-      'Identifikasi masalah visual, layout terpotong, error message, alignment, kontras, atau bug fungsional yang terlihat pada screenshot.',
-      'Jika tidak ada error eksplisit yang terlihat, buat draf deskripsi QA paling relevan berdasarkan elemen utama pada layar.',
-      'Balas HANYA dengan JSON valid dengan struktur:',
+      userContext
+        ? `Konteks tambahan dari QA: "${userContext}". Fokuskan analisis pada konteks ini agar cepat dan tepat.`
+        : 'Identifikasi masalah visual, layout terpotong, error message, alignment, kontras, atau bug fungsional yang terlihat.',
+      'Balas HANYA dengan JSON valid:',
       '{',
-      '  "actual_result": "Penjelasan singkat kondisi bug yang tampak di screenshot (Bahasa Indonesia, maks 2 kalimat)",',
-      '  "expected_result": "Penjelasan kondisi yang seharusnya terjadi (Bahasa Indonesia, maks 2 kalimat)",',
+      '  "actual_result": "Kondisi bug yang tampak (Bahasa Indonesia, maks 2 kalimat)",',
+      '  "expected_result": "Kondisi yang seharusnya (Bahasa Indonesia, maks 2 kalimat)",',
       '  "priority": "P1 - High | P2 - Medium | P3 - Low",',
-      '  "note": "Catatan teknis singkat untuk developer (opsional, maks 1 kalimat)"',
+      '  "note": "Catatan teknis singkat untuk dev (opsional, maks 1 kalimat)"',
       '}',
     ].join('\n');
 
@@ -78,8 +81,8 @@ export async function POST(req: NextRequest) {
       new Set(
         [
           process.env.GEMINI_MODEL?.trim(),
-          'gemini-3.5-flash',
-          'gemini-3.5-flash-lite',
+          'gemini-2.5-flash-lite',
+          'gemini-2.5-flash',
           'gemini-flash-latest',
         ].filter((m): m is string => Boolean(m))
       )
@@ -101,6 +104,7 @@ export async function POST(req: NextRequest) {
       ],
       generationConfig: {
         temperature: 0.2,
+        maxOutputTokens: 350,
         responseMimeType: 'application/json',
       },
     });
@@ -111,6 +115,9 @@ export async function POST(req: NextRequest) {
     let lastErrorText = '';
 
     for (const model of modelCandidates) {
+      if (req.signal.aborted) {
+        return NextResponse.json({ error: 'Analisis dibatalkan.' }, { status: 499 });
+      }
       usedModel = model;
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         model
@@ -123,6 +130,7 @@ export async function POST(req: NextRequest) {
           'x-goog-api-key': apiKey,
         },
         body: requestBody,
+        signal: req.signal,
       });
 
       if (res.ok) {
