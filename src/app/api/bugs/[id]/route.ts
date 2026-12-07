@@ -4,6 +4,21 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { extractBugNotes, serializeFallbackNotes } from '@/lib/utils';
 import type { Bug, MediaItem } from '@/types/bugflow';
 
+function extractStoragePath(media: MediaItem, bucket: string): string | null {
+  if (typeof media.storagePath === 'string' && media.storagePath.trim()) {
+    return media.storagePath.trim();
+  }
+  if (typeof media.url === 'string' && media.url) {
+    const marker = `/storage/v1/object/public/${bucket}/`;
+    const idx = media.url.indexOf(marker);
+    if (idx !== -1) {
+      const rawPath = media.url.slice(idx + marker.length).split('?')[0];
+      return rawPath ? decodeURIComponent(rawPath) : null;
+    }
+  }
+  return null;
+}
+
 export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -103,6 +118,8 @@ export async function DELETE(
       return NextResponse.json({ error: 'Supabase belum dikonfigurasi.' }, { status: 500 });
     }
 
+    const bucket = getSupabaseBucketName();
+
     // Best-effort cleanup of uploaded storage media attached to this bug
     const { data: existing } = await supabase
       .from('bugs')
@@ -112,13 +129,18 @@ export async function DELETE(
 
     if (existing && Array.isArray(existing.documentation)) {
       const paths = (existing.documentation as MediaItem[])
-        .map((m) => m.storagePath)
-        .filter((p): p is string => typeof p === 'string' && p.length > 0);
+        .map((m) => extractStoragePath(m, bucket))
+        .filter((p): p is string => Boolean(p));
       if (paths.length > 0) {
-        await supabase.storage
-          .from(getSupabaseBucketName())
-          .remove(paths)
-          .catch(() => {});
+        const { error: storageErr } = await supabase.storage
+          .from(bucket)
+          .remove(paths);
+        if (storageErr) {
+          return NextResponse.json(
+            { error: `Gagal menghapus media dari storage: ${storageErr.message}` },
+            { status: 500 }
+          );
+        }
       }
     }
 

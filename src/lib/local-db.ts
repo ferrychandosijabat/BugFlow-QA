@@ -552,8 +552,22 @@ export async function localDeleteBug(bugId: number | string): Promise<void> {
   const existing = await requestToPromise<Bug | undefined>(
     readTx.objectStore(STORE_BUGS).get(bugId)
   );
-  const writeTx = db.transaction(STORE_BUGS, 'readwrite');
+
+  const blobKeys = (existing?.documentation ?? [])
+    .map((m) => m.localBlobKey)
+    .filter((k): k is string => typeof k === 'string' && k.length > 0);
+
+  const writeTx = db.transaction([STORE_BUGS, STORE_MEDIA], 'readwrite');
   writeTx.objectStore(STORE_BUGS).delete(bugId);
+  const mediaStore = writeTx.objectStore(STORE_MEDIA);
+  for (const key of blobKeys) {
+    mediaStore.delete(key);
+    const cachedUrl = blobUrlCache.get(key);
+    if (cachedUrl) {
+      URL.revokeObjectURL(cachedUrl);
+      blobUrlCache.delete(key);
+    }
+  }
   await txDone(writeTx);
 
   if (existing) {
