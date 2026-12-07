@@ -137,56 +137,56 @@ export interface ProjectCardColorPreset {
 export const PROJECT_CARD_COLORS: ProjectCardColorPreset[] = [
   {
     id: 'default',
-    label: 'Netral',
+    label: 'Default',
     swatchClass: 'bg-slate-200 border-slate-300 dark:bg-slate-700 dark:border-slate-500',
     cardClass:
       'border-slate-200 bg-white hover:border-indigo-300 dark:border-slate-700/80 dark:bg-slate-900 dark:hover:border-indigo-500/80',
   },
   {
     id: 'indigo',
-    label: 'Indigo Lembut',
+    label: 'Indigo',
     swatchClass: 'bg-indigo-200/90 border-indigo-300 dark:bg-indigo-700/80 dark:border-indigo-500/70',
     cardClass:
       'border-indigo-200/80 bg-indigo-50/45 hover:border-indigo-300 dark:border-indigo-700/70 dark:bg-indigo-900/40 dark:hover:border-indigo-500/80',
   },
   {
     id: 'sky',
-    label: 'Biru Langit',
+    label: 'Sky',
     swatchClass: 'bg-sky-200/90 border-sky-300 dark:bg-sky-700/80 dark:border-sky-500/70',
     cardClass:
       'border-sky-200/80 bg-sky-50/45 hover:border-sky-300 dark:border-sky-700/70 dark:bg-sky-900/40 dark:hover:border-sky-500/80',
   },
   {
     id: 'teal',
-    label: 'Teal Lembut',
+    label: 'Teal',
     swatchClass: 'bg-teal-200/90 border-teal-300 dark:bg-teal-700/80 dark:border-teal-500/70',
     cardClass:
       'border-teal-200/80 bg-teal-50/45 hover:border-teal-300 dark:border-teal-700/70 dark:bg-teal-900/40 dark:hover:border-teal-500/80',
   },
   {
     id: 'emerald',
-    label: 'Hijau Mint',
+    label: 'Emerald',
     swatchClass: 'bg-emerald-200/90 border-emerald-300 dark:bg-emerald-700/80 dark:border-emerald-500/70',
     cardClass:
       'border-emerald-200/80 bg-emerald-50/45 hover:border-emerald-300 dark:border-emerald-700/70 dark:bg-emerald-900/40 dark:hover:border-emerald-500/80',
   },
   {
     id: 'amber',
-    label: 'Kuning Hangat',
+    label: 'Amber',
     swatchClass: 'bg-amber-200/90 border-amber-300 dark:bg-amber-700/80 dark:border-amber-500/70',
     cardClass:
       'border-amber-200/80 bg-amber-50/45 hover:border-amber-300 dark:border-amber-700/70 dark:bg-amber-900/35 dark:hover:border-amber-500/80',
   },
   {
     id: 'orange',
-    label: 'Persik Lembut',
+    label: 'Peach',
     swatchClass: 'bg-orange-200/90 border-orange-300 dark:bg-orange-700/80 dark:border-orange-500/70',
     cardClass:
       'border-orange-200/80 bg-orange-50/45 hover:border-orange-300 dark:border-orange-700/70 dark:bg-orange-900/35 dark:hover:border-orange-500/80',
   },
   {
     id: 'rose',
-    label: 'Mawar Lembut',
+    label: 'Rose',
     swatchClass: 'bg-rose-200/90 border-rose-300 dark:bg-rose-700/80 dark:border-rose-500/70',
     cardClass:
       'border-rose-200/80 bg-rose-50/45 hover:border-rose-300 dark:border-rose-700/70 dark:bg-rose-900/40 dark:hover:border-rose-500/80',
@@ -200,7 +200,7 @@ export const PROJECT_CARD_COLORS: ProjectCardColorPreset[] = [
   },
   {
     id: 'stone',
-    label: 'Abu Hangat',
+    label: 'Stone',
     swatchClass: 'bg-stone-300/90 border-stone-400 dark:bg-stone-600 dark:border-stone-500',
     cardClass:
       'border-stone-200/90 bg-stone-100/60 hover:border-stone-300 dark:border-stone-600/80 dark:bg-stone-800/70 dark:hover:border-stone-500',
