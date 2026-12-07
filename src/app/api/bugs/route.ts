@@ -1,7 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
-import { getNextBugCode } from '@/lib/utils';
+import { extractBugNotes, getNextBugCode, serializeFallbackNotes } from '@/lib/utils';
 import type { Bug, CreateBugInput } from '@/types/bugflow';
+
+function mapBugRow(row: Record<string, unknown>): Bug {
+  const { dev_note, qa_note } = extractBugNotes(row as {
+    note?: string | null;
+    dev_note?: string | null;
+    qa_note?: string | null;
+  });
+  return {
+    ...(row as unknown as Bug),
+    documentation: Array.isArray(row.documentation) ? row.documentation : [],
+    dev_note,
+    qa_note,
+  };
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -25,10 +39,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    const bugs = (data ?? []).map((row) => ({
-      ...row,
-      documentation: Array.isArray(row.documentation) ? row.documentation : [],
-    })) as Bug[];
+    const bugs = (data ?? []).map((row) => mapBugRow(row as Record<string, unknown>));
 
     return NextResponse.json({ bugs });
   } catch (err) {
@@ -76,32 +87,54 @@ export async function POST(req: NextRequest) {
       projectName
     );
 
-    const { data, error } = await supabase
+    const devNote = input.dev_note?.trim() || null;
+    const qaNote = input.qa_note?.trim() || null;
+
+    const baseInsert = {
+      project_id: projectId,
+      bug_code,
+      platform: input.platform,
+      actual_result: input.actual_result.trim(),
+      expected_result: input.expected_result.trim(),
+      documentation: input.documentation ?? [],
+      reference_url: input.reference_url?.trim() || null,
+      dev_status: input.dev_status,
+      priority: input.priority,
+      qa_status: input.qa_status,
+    };
+
+    let { data, error } = await supabase
       .from('bugs')
       .insert({
-        project_id: projectId,
-        bug_code,
-        platform: input.platform,
-        actual_result: input.actual_result.trim(),
-        expected_result: input.expected_result.trim(),
-        documentation: input.documentation ?? [],
-        reference_url: input.reference_url?.trim() || null,
-        dev_status: input.dev_status,
-        priority: input.priority,
-        qa_status: input.qa_status,
-        note: input.note?.trim() || null,
+        ...baseInsert,
+        note: qaNote ?? devNote ?? null,
+        dev_note: devNote,
+        qa_note: qaNote,
       })
       .select('*')
       .single();
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error && /(dev_note|qa_note)/i.test(error.message)) {
+      const fallbackRes = await supabase
+        .from('bugs')
+        .insert({
+          ...baseInsert,
+          note: serializeFallbackNotes(devNote, qaNote),
+        })
+        .select('*')
+        .single();
+      data = fallbackRes.data;
+      error = fallbackRes.error;
     }
 
-    const bug: Bug = {
-      ...data,
-      documentation: Array.isArray(data.documentation) ? data.documentation : [],
-    } as Bug;
+    if (error || !data) {
+      return NextResponse.json(
+        { error: error?.message || 'Gagal membuat laporan bug.' },
+        { status: 500 }
+      );
+    }
+
+    const bug = mapBugRow(data as Record<string, unknown>);
 
     return NextResponse.json({ bug }, { status: 201 });
   } catch (err) {

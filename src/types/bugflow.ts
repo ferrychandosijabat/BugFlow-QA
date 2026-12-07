@@ -15,7 +15,7 @@ export type QuickFilter =
 
 export type UserRole = 'qa' | 'dev';
 
-export type DevAllowedPatch = Partial<Pick<Bug, 'dev_status' | 'note'>>;
+export type DevAllowedPatch = Partial<Pick<Bug, 'dev_status' | 'dev_note' | 'note'>>;
 
 export interface MediaItem {
   id: string;
@@ -50,6 +50,8 @@ export interface Bug {
   priority: Priority;
   qa_status: QaStatus;
   note: string | null;
+  dev_note?: string | null;
+  qa_note?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -63,7 +65,9 @@ export interface CreateBugInput {
   dev_status: DevStatus;
   priority: Priority;
   qa_status: QaStatus;
-  note: string | null;
+  note?: string | null;
+  dev_note: string | null;
+  qa_note: string | null;
 }
 
 export const PLATFORMS: Platform[] = [

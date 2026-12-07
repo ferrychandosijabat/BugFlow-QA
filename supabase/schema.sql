@@ -32,9 +32,14 @@ CREATE TABLE IF NOT EXISTS bugs (
   priority TEXT NOT NULL DEFAULT 'P2 - Medium' CHECK (priority IN ('P1 - High', 'P2 - Medium', 'P3 - Low')),
   qa_status TEXT NOT NULL DEFAULT 'Submitted' CHECK (qa_status IN ('Submitted', 'On Testing', 'Failed', 'Retesting', 'Done')),
   note TEXT,
+  dev_note TEXT,
+  qa_note TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+ALTER TABLE bugs ADD COLUMN IF NOT EXISTS dev_note TEXT;
+ALTER TABLE bugs ADD COLUMN IF NOT EXISTS qa_note TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_bugs_project_id ON bugs(project_id);
 CREATE INDEX IF NOT EXISTS idx_bugs_statuses ON bugs(project_id, dev_status, qa_status);

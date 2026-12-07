@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAndDecodeDevToken } from '@/lib/dev-token';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
+import { extractBugNotes, serializeFallbackNotes } from '@/lib/utils';
 import { DEV_STATUSES, type Bug, type DevStatus } from '@/types/bugflow';
 
-const ALLOWED_DEV_KEYS = new Set(['dev_status', 'note']);
+const ALLOWED_DEV_KEYS = new Set(['dev_status', 'dev_note', 'note']);
 const VALID_DEV_STATUS_SET = new Set<string>(DEV_STATUSES);
 
 export async function PATCH(
@@ -45,6 +46,14 @@ export async function PATCH(
       allowedUpdate.dev_status = nextStatus as DevStatus;
     }
 
+    if ('dev_note' in patch) {
+      const rawNote = patch.dev_note;
+      if (rawNote !== null && typeof rawNote !== 'string') {
+        return NextResponse.json({ error: 'Format Note Dev tidak valid.' }, { status: 400 });
+      }
+      allowedUpdate.dev_note = typeof rawNote === 'string' ? rawNote.trim() || null : null;
+    }
+
     if ('note' in patch) {
       const rawNote = patch.note;
       if (rawNote !== null && typeof rawNote !== 'string') {
@@ -58,7 +67,7 @@ export async function PATCH(
       return NextResponse.json({ error: 'Supabase belum dikonfigurasi.' }, { status: 500 });
     }
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('bugs')
       .update(allowedUpdate)
       .eq('id', id)
@@ -66,13 +75,55 @@ export async function PATCH(
       .select('*')
       .single();
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error && /dev_note/i.test(error.message)) {
+      const { data: existingRow } = await supabase
+        .from('bugs')
+        .select('note')
+        .eq('id', id)
+        .eq('project_id', projectId)
+        .maybeSingle();
+      const existingNotes = extractBugNotes({
+        note: (existingRow?.note as string | null) ?? null,
+      });
+
+      const nextDev =
+        'dev_note' in allowedUpdate
+          ? (allowedUpdate.dev_note as string | null)
+          : existingNotes.dev_note;
+
+      const fallbackUpdate: Record<string, unknown> = { ...allowedUpdate };
+      delete fallbackUpdate.dev_note;
+      fallbackUpdate.note = serializeFallbackNotes(nextDev, existingNotes.qa_note);
+
+      const fallbackRes = await supabase
+        .from('bugs')
+        .update(fallbackUpdate)
+        .eq('id', id)
+        .eq('project_id', projectId)
+        .select('*')
+        .single();
+      data = fallbackRes.data;
+      error = fallbackRes.error;
     }
+
+    if (error || !data) {
+      return NextResponse.json(
+        { error: error?.message || 'Gagal memperbarui status developer.' },
+        { status: 500 }
+      );
+    }
+
+    const extracted = extractBugNotes(data as {
+      note?: string | null;
+      dev_note?: string | null;
+      qa_note?: string | null;
+    });
 
     const bug: Bug = {
       ...data,
       documentation: Array.isArray(data.documentation) ? data.documentation : [],
+      dev_note: extracted.dev_note,
+      qa_note: extracted.qa_note,
     } as Bug;
 
     return NextResponse.json({ bug });

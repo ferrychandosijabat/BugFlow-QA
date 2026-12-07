@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseBucketName } from '@/lib/supabase';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
+import { extractBugNotes, serializeFallbackNotes } from '@/lib/utils';
 import type { Bug, MediaItem } from '@/types/bugflow';
 
 export async function PATCH(
@@ -21,20 +22,65 @@ export async function PATCH(
     delete updatePayload.project_id;
     delete updatePayload.created_at;
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('bugs')
       .update(updatePayload)
       .eq('id', id)
       .select('*')
       .single();
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error && /(dev_note|qa_note)/i.test(error.message)) {
+      const { data: existingRow } = await supabase
+        .from('bugs')
+        .select('note')
+        .eq('id', id)
+        .maybeSingle();
+      const existingNotes = extractBugNotes({
+        note: (existingRow?.note as string | null) ?? null,
+      });
+
+      const nextDev =
+        'dev_note' in updatePayload
+          ? (updatePayload.dev_note as string | null)
+          : existingNotes.dev_note;
+      const nextQa =
+        'qa_note' in updatePayload
+          ? (updatePayload.qa_note as string | null)
+          : existingNotes.qa_note;
+
+      const fallbackPayload = { ...updatePayload };
+      delete fallbackPayload.dev_note;
+      delete fallbackPayload.qa_note;
+      fallbackPayload.note = serializeFallbackNotes(nextDev, nextQa);
+
+      const fallbackRes = await supabase
+        .from('bugs')
+        .update(fallbackPayload)
+        .eq('id', id)
+        .select('*')
+        .single();
+      data = fallbackRes.data;
+      error = fallbackRes.error;
     }
+
+    if (error || !data) {
+      return NextResponse.json(
+        { error: error?.message || 'Gagal memperbarui bug.' },
+        { status: 500 }
+      );
+    }
+
+    const extracted = extractBugNotes(data as {
+      note?: string | null;
+      dev_note?: string | null;
+      qa_note?: string | null;
+    });
 
     const bug: Bug = {
       ...data,
       documentation: Array.isArray(data.documentation) ? data.documentation : [],
+      dev_note: extracted.dev_note,
+      qa_note: extracted.qa_note,
     } as Bug;
 
     return NextResponse.json({ bug });

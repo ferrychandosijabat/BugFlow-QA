@@ -51,7 +51,7 @@ import {
   verifyDevProjectPin,
   verifyProjectPin,
 } from '@/lib/repository';
-import { cn, exportBugsToCsv } from '@/lib/utils';
+import { cn, exportBugsToCsv, extractBugNotes } from '@/lib/utils';
 import { useToast } from '@/components/ToastProvider';
 import { ThemeToggle } from '@/components/ThemeProvider';
 import { BugTable } from '@/components/BugTable';
@@ -230,10 +230,13 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
       if (qaStatusFilter !== 'ALL' && bug.qa_status !== qaStatusFilter) return false;
 
       if (q) {
+        const { dev_note, qa_note } = extractBugNotes(bug);
         const haystack = [
           bug.bug_code,
           bug.actual_result,
           bug.expected_result,
+          dev_note ?? '',
+          qa_note ?? '',
           bug.note ?? '',
           bug.platform,
         ]
@@ -331,7 +334,9 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
 
   const handleInlineUpdate = async (
     bugId: number | string,
-    patch: Partial<Pick<Bug, 'priority' | 'dev_status' | 'qa_status' | 'note'>>
+    patch: Partial<
+      Pick<Bug, 'priority' | 'dev_status' | 'qa_status' | 'dev_note' | 'qa_note' | 'note'>
+    >
   ) => {
     if (!project) return;
     const previous = bugs.find((b) => b.id === bugId);
@@ -341,6 +346,9 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
       const devPatch: DevAllowedPatch = {};
       if ('dev_status' in patch && patch.dev_status !== undefined) {
         devPatch.dev_status = patch.dev_status;
+      }
+      if ('dev_note' in patch && patch.dev_note !== undefined) {
+        devPatch.dev_note = patch.dev_note;
       }
       if ('note' in patch && patch.note !== undefined) {
         devPatch.note = patch.note;

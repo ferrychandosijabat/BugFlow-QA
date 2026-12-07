@@ -25,7 +25,7 @@ import {
 } from '@/types/bugflow';
 import { isSupportedMediaFile, mediaUrlToBase64 } from '@/lib/media';
 import { uploadMedia } from '@/lib/repository';
-import { cn } from '@/lib/utils';
+import { cn, extractBugNotes } from '@/lib/utils';
 import { useToast } from '@/components/ToastProvider';
 import { getSavedGeminiKey } from '@/components/SetupGuideModal';
 
@@ -56,7 +56,8 @@ export function BugFormDrawer({
   const [actualResult, setActualResult] = useState('');
   const [expectedResult, setExpectedResult] = useState('');
   const [referenceUrl, setReferenceUrl] = useState('');
-  const [note, setNote] = useState('');
+  const [devNote, setDevNote] = useState('');
+  const [qaNote, setQaNote] = useState('');
   const [documentation, setDocumentation] = useState<MediaItem[]>([]);
 
   const [isDragging, setIsDragging] = useState(false);
@@ -83,7 +84,9 @@ export function BugFormDrawer({
       setActualResult(editingBug.actual_result);
       setExpectedResult(editingBug.expected_result);
       setReferenceUrl(editingBug.reference_url ?? '');
-      setNote(editingBug.note ?? '');
+      const notes = extractBugNotes(editingBug);
+      setDevNote(notes.dev_note ?? '');
+      setQaNote(notes.qa_note ?? '');
       setDocumentation(editingBug.documentation ?? []);
     } else {
       setPlatform('Website');
@@ -93,7 +96,8 @@ export function BugFormDrawer({
       setActualResult('');
       setExpectedResult('');
       setReferenceUrl('');
-      setNote('');
+      setDevNote('');
+      setQaNote('');
       setDocumentation([]);
     }
   }, [open, editingBug]);
@@ -234,7 +238,7 @@ export function BugFormDrawer({
       if (json.actual_result) setActualResult(json.actual_result);
       if (json.expected_result) setExpectedResult(json.expected_result);
       if (json.priority) setPriority(json.priority);
-      if (json.note && !note.trim()) setNote(json.note);
+      if (json.note && !devNote.trim()) setDevNote(json.note);
 
       toast.success('Draft bug diisi oleh AI', 'Silakan tinjau atau sesuaikan sebelum menyimpan.');
     } catch (err) {
@@ -275,7 +279,9 @@ export function BugFormDrawer({
           expected_result: expectedResult.trim(),
           documentation,
           reference_url: referenceUrl.trim() || null,
-          note: note.trim() || null,
+          dev_note: devNote.trim() || null,
+          qa_note: qaNote.trim() || null,
+          note: qaNote.trim() || devNote.trim() || null,
         },
         editingBug?.id
       );
@@ -606,22 +612,41 @@ export function BugFormDrawer({
             </div>
           </div>
 
-          {/* Note */}
-          <div>
-            <label
-              htmlFor="bug-note"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5"
-            >
-              Note
-            </label>
-            <textarea
-              id="bug-note"
-              rows={2}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Catatan tambahan..."
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
-            />
+          {/* Note Dev & Note QA */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="bug-dev-note"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5"
+              >
+                Note Dev
+              </label>
+              <textarea
+                id="bug-dev-note"
+                rows={2}
+                value={devNote}
+                onChange={(e) => setDevNote(e.target.value)}
+                placeholder="Catatan untuk/dari developer..."
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="bug-qa-note"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5"
+              >
+                Note QA
+              </label>
+              <textarea
+                id="bug-qa-note"
+                rows={2}
+                value={qaNote}
+                onChange={(e) => setQaNote(e.target.value)}
+                placeholder="Catatan dari QA..."
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+              />
+            </div>
           </div>
 
           {/* Footer actions */}

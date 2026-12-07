@@ -96,6 +96,52 @@ function escapeCsvCell(value: string | null | undefined): string {
   return `"${escaped}"`;
 }
 
+export function extractBugNotes(bug: {
+  note?: string | null;
+  dev_note?: string | null;
+  qa_note?: string | null;
+}): { dev_note: string | null; qa_note: string | null } {
+  const hasExplicitDev = bug.dev_note !== undefined;
+  const hasExplicitQa = bug.qa_note !== undefined;
+
+  if (hasExplicitDev || hasExplicitQa) {
+    const dev = typeof bug.dev_note === 'string' ? bug.dev_note.trim() || null : null;
+    const qa = typeof bug.qa_note === 'string' ? bug.qa_note.trim() || null : null;
+    if (dev || qa) {
+      return { dev_note: dev, qa_note: qa };
+    }
+  }
+
+  const rawNote = typeof bug.note === 'string' ? bug.note.trim() : '';
+  if (!rawNote) {
+    return { dev_note: null, qa_note: null };
+  }
+
+  if (rawNote.startsWith('{"__bugflow_notes":1')) {
+    try {
+      const parsed = JSON.parse(rawNote) as { dev?: unknown; qa?: unknown };
+      return {
+        dev_note: typeof parsed.dev === 'string' ? parsed.dev.trim() || null : null,
+        qa_note: typeof parsed.qa === 'string' ? parsed.qa.trim() || null : null,
+      };
+    } catch {
+      // Fallback to treating as QA note
+    }
+  }
+
+  return { dev_note: null, qa_note: rawNote };
+}
+
+export function serializeFallbackNotes(
+  devNote: string | null | undefined,
+  qaNote: string | null | undefined
+): string | null {
+  const dev = typeof devNote === 'string' ? devNote.trim() || null : null;
+  const qa = typeof qaNote === 'string' ? qaNote.trim() || null : null;
+  if (!dev && !qa) return null;
+  return JSON.stringify({ __bugflow_notes: 1, dev, qa });
+}
+
 /**
  * Exports filtered or full project bugs as UTF-8 BOM CSV compatible with Excel / Google Sheets.
  */
@@ -106,31 +152,36 @@ export function exportBugsToCsv(projectName: string, bugs: Bug[]): void {
     'Platform',
     'Priority',
     'Dev Status',
+    'Note Dev',
     'QA Status',
+    'Note QA',
     'Actual Result',
     'Expected Result',
     'Documentation URLs',
     'Reference URL',
-    'Note',
   ];
 
-  const rows = bugs.map((bug) => [
-    escapeCsvCell(bug.bug_code),
-    escapeCsvCell(formatTimestamp(bug.created_at)),
-    escapeCsvCell(bug.platform),
-    escapeCsvCell(bug.priority),
-    escapeCsvCell(bug.dev_status),
-    escapeCsvCell(bug.qa_status),
-    escapeCsvCell(bug.actual_result),
-    escapeCsvCell(bug.expected_result),
-    escapeCsvCell(
-      bug.documentation
-        .map((m) => (m.url.startsWith('blob:') ? `[Local Media: ${m.name}]` : m.url))
-        .join(' | ')
-    ),
-    escapeCsvCell(bug.reference_url ?? ''),
-    escapeCsvCell(bug.note ?? ''),
-  ]);
+  const rows = bugs.map((bug) => {
+    const { dev_note, qa_note } = extractBugNotes(bug);
+    return [
+      escapeCsvCell(bug.bug_code),
+      escapeCsvCell(formatTimestamp(bug.created_at)),
+      escapeCsvCell(bug.platform),
+      escapeCsvCell(bug.priority),
+      escapeCsvCell(bug.dev_status),
+      escapeCsvCell(dev_note ?? ''),
+      escapeCsvCell(bug.qa_status),
+      escapeCsvCell(qa_note ?? ''),
+      escapeCsvCell(bug.actual_result),
+      escapeCsvCell(bug.expected_result),
+      escapeCsvCell(
+        bug.documentation
+          .map((m) => (m.url.startsWith('blob:') ? `[Local Media: ${m.name}]` : m.url))
+          .join(' | ')
+      ),
+      escapeCsvCell(bug.reference_url ?? ''),
+    ];
+  });
 
   const csvContent =
     '\uFEFF' + [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.join(','))].join('\r\n');

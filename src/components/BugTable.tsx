@@ -34,7 +34,7 @@ import {
   type QaStatus,
   type UserRole,
 } from '@/types/bugflow';
-import { cn, formatTimestamp, isFigmaUrl } from '@/lib/utils';
+import { cn, extractBugNotes, formatTimestamp, isFigmaUrl } from '@/lib/utils';
 import { StatusSelectBadge } from '@/components/StatusSelectBadge';
 
 interface BugTableProps {
@@ -47,7 +47,9 @@ interface BugTableProps {
   onDeleteBug?: (bug: Bug) => void;
   onInlineUpdate: (
     bugId: number | string,
-    patch: Partial<Pick<Bug, 'priority' | 'dev_status' | 'qa_status' | 'note'>>
+    patch: Partial<
+      Pick<Bug, 'priority' | 'dev_status' | 'qa_status' | 'dev_note' | 'qa_note' | 'note'>
+    >
   ) => void;
 }
 
@@ -59,22 +61,24 @@ type ColumnKey =
   | 'ref'
   | 'priority'
   | 'dev_status'
+  | 'dev_note'
   | 'qa_status'
-  | 'note'
+  | 'qa_note'
   | 'actions';
 
-const COL_WIDTHS_STORAGE_KEY = 'bugflow_col_widths_v1';
+const COL_WIDTHS_STORAGE_KEY = 'bugflow_col_widths_v2';
 
 const DEFAULT_COL_WIDTHS: Record<ColumnKey, number> = {
   id: 124,
   platform: 136,
-  result: 360,
+  result: 350,
   media: 184,
   ref: 84,
   priority: 124,
   dev_status: 148,
+  dev_note: 200,
   qa_status: 136,
-  note: 240,
+  qa_note: 200,
   actions: 112,
 };
 
@@ -86,8 +90,9 @@ const MIN_COL_WIDTHS: Record<ColumnKey, number> = {
   ref: 72,
   priority: 108,
   dev_status: 128,
+  dev_note: 150,
   qa_status: 112,
-  note: 170,
+  qa_note: 150,
   actions: 96,
 };
 
@@ -99,8 +104,9 @@ const COLUMNS: Array<{ key: ColumnKey; label: string }> = [
   { key: 'ref', label: 'Ref' },
   { key: 'priority', label: 'Priority' },
   { key: 'dev_status', label: 'Dev Status' },
+  { key: 'dev_note', label: 'Note Dev' },
   { key: 'qa_status', label: 'QA Status' },
-  { key: 'note', label: 'Note' },
+  { key: 'qa_note', label: 'Note QA' },
   { key: 'actions', label: 'Aksi' },
 ];
 
@@ -212,7 +218,7 @@ export function BugTable({
   onDeleteBug,
   onInlineUpdate,
 }: BugTableProps) {
-  const [editingNoteId, setEditingNoteId] = useState<number | string | null>(null);
+  const [editingNoteKey, setEditingNoteKey] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [colWidths, setColWidths] = useState<Record<ColumnKey, number>>(DEFAULT_COL_WIDTHS);
   const widthsRef = useRef(colWidths);
@@ -292,14 +298,107 @@ export function BugTable({
     });
   };
 
-  const startEditNote = (bug: Bug) => {
-    setEditingNoteId(bug.id);
-    setNoteDraft(bug.note ?? '');
+  const startEditNote = (
+    bugId: number | string,
+    field: 'dev_note' | 'qa_note',
+    currentValue: string | null
+  ) => {
+    setEditingNoteKey(`${bugId}:${field}`);
+    setNoteDraft(currentValue ?? '');
   };
 
-  const saveNote = (bugId: number | string) => {
-    onInlineUpdate(bugId, { note: noteDraft.trim() || null });
-    setEditingNoteId(null);
+  const saveNote = (bugId: number | string, field: 'dev_note' | 'qa_note') => {
+    const trimmed = noteDraft.trim() || null;
+    onInlineUpdate(bugId, { [field]: trimmed });
+    setEditingNoteKey(null);
+  };
+
+  const renderNoteEditor = (
+    bugId: number | string,
+    field: 'dev_note' | 'qa_note',
+    value: string | null,
+    placeholder: string,
+    disabled: boolean
+  ) => {
+    const isEditing = editingNoteKey === `${bugId}:${field}`;
+
+    if (isEditing && !disabled) {
+      return (
+        <div className="space-y-1.5">
+          <textarea
+            rows={3}
+            autoFocus
+            value={noteDraft}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                saveNote(bugId, field);
+              } else if (e.key === 'Escape') {
+                setEditingNoteKey(null);
+              }
+            }}
+            className="w-full rounded-lg border border-indigo-300 bg-white p-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-700 dark:bg-slate-800 dark:text-slate-100"
+            placeholder={placeholder}
+          />
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => saveNote(bugId, field)}
+              className="inline-flex items-center gap-1 rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-indigo-700"
+            >
+              <Check className="h-3 w-3" />
+              Simpan
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingNoteKey(null)}
+              className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (disabled) {
+      return (
+        <div className="flex w-full min-w-0 items-start gap-1.5 text-left">
+          <MessageSquare className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5" />
+          <span
+            className={cn(
+              'flex-1 min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] break-words text-xs leading-relaxed',
+              value
+                ? 'text-slate-700 dark:text-slate-200'
+                : 'text-slate-400 dark:text-slate-500 italic'
+            )}
+          >
+            {value || '—'}
+          </span>
+        </div>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        onClick={() => startEditNote(bugId, field, value)}
+        className="group flex w-full min-w-0 items-start gap-1.5 rounded-lg border border-transparent p-1 -m-1 text-left hover:border-slate-200 hover:bg-white dark:hover:border-slate-700 dark:hover:bg-slate-800 transition-colors"
+        title="Klik untuk edit catatan"
+      >
+        <MessageSquare className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5 group-hover:text-indigo-500" />
+        <span
+          className={cn(
+            'flex-1 min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] break-words text-xs leading-relaxed',
+            value
+              ? 'text-slate-700 dark:text-slate-200'
+              : 'text-slate-400 dark:text-slate-500 italic'
+          )}
+        >
+          {value || placeholder}
+        </span>
+      </button>
+    );
   };
 
   if (bugs.length === 0) {
@@ -380,7 +479,7 @@ export function BugTable({
             <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
               {bugs.map((bug) => {
                 const retestReady = isReadyForQaRetest(bug);
-                const isEditingNote = editingNoteId === bug.id;
+                const { dev_note, qa_note } = extractBugNotes(bug);
 
                 return (
                   <tr
@@ -475,6 +574,19 @@ export function BugTable({
                       />
                     </td>
 
+                    {/* Note Dev */}
+                    <td className="py-3.5 px-3 min-w-0">
+                      <div className="min-w-0">
+                        {renderNoteEditor(
+                          bug.id,
+                          'dev_note',
+                          dev_note,
+                          'Tambah note dev...',
+                          false
+                        )}
+                      </div>
+                    </td>
+
                     {/* QA Status */}
                     <td className="py-3.5 px-3">
                       <StatusSelectBadge
@@ -489,63 +601,15 @@ export function BugTable({
                       />
                     </td>
 
-                    {/* Note (Full wrapping) */}
+                    {/* Note QA */}
                     <td className={cn('py-3.5 min-w-0', showActionsColumn ? 'px-3' : 'pl-3 pr-4')}>
                       <div className="min-w-0">
-                        {isEditingNote ? (
-                          <div className="space-y-1.5">
-                            <textarea
-                              rows={3}
-                              autoFocus
-                              value={noteDraft}
-                              onChange={(e) => setNoteDraft(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                                  saveNote(bug.id);
-                                } else if (e.key === 'Escape') {
-                                  setEditingNoteId(null);
-                                }
-                              }}
-                              className="w-full rounded-lg border border-indigo-300 bg-white p-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-700 dark:bg-slate-800 dark:text-slate-100"
-                              placeholder="Tulis catatan..."
-                            />
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => saveNote(bug.id)}
-                                className="inline-flex items-center gap-1 rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-indigo-700"
-                              >
-                                <Check className="h-3 w-3" />
-                                Simpan
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingNoteId(null)}
-                                className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => startEditNote(bug)}
-                            className="group flex w-full min-w-0 items-start gap-1.5 rounded-lg border border-transparent p-1 -m-1 text-left hover:border-slate-200 hover:bg-white dark:hover:border-slate-700 dark:hover:bg-slate-800 transition-colors"
-                            title="Klik untuk edit catatan"
-                          >
-                            <MessageSquare className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5 group-hover:text-indigo-500" />
-                            <span
-                              className={cn(
-                                'flex-1 min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] break-words text-xs leading-relaxed',
-                                bug.note
-                                  ? 'text-slate-700 dark:text-slate-200'
-                                  : 'text-slate-400 dark:text-slate-500 italic'
-                              )}
-                            >
-                              {bug.note || 'Tambah catatan...'}
-                            </span>
-                          </button>
+                        {renderNoteEditor(
+                          bug.id,
+                          'qa_note',
+                          qa_note,
+                          'Tambah note QA...',
+                          isDev
                         )}
                       </div>
                     </td>
@@ -591,7 +655,7 @@ export function BugTable({
       <div className="lg:hidden space-y-3">
         {bugs.map((bug) => {
           const retestReady = isReadyForQaRetest(bug);
-          const isEditingNote = editingNoteId === bug.id;
+          const { dev_note, qa_note } = extractBugNotes(bug);
 
           return (
             <div
@@ -692,63 +756,32 @@ export function BugTable({
                 </div>
               </div>
 
-              {/* Note */}
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                {isEditingNote ? (
-                  <div className="space-y-1.5">
-                    <textarea
-                      rows={3}
-                      autoFocus
-                      value={noteDraft}
-                      onChange={(e) => setNoteDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                          saveNote(bug.id);
-                        } else if (e.key === 'Escape') {
-                          setEditingNoteId(null);
-                        }
-                      }}
-                      className="w-full rounded-lg border border-indigo-300 bg-white p-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-700 dark:bg-slate-800 dark:text-slate-100"
-                      placeholder="Tulis catatan..."
-                    />
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => saveNote(bug.id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        Simpan
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingNoteId(null)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
-                      >
-                        Batal
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => startEditNote(bug)}
-                    className="group flex w-full items-start gap-1.5 text-left rounded-lg p-1 -m-1 hover:bg-slate-50 dark:hover:bg-slate-800"
-                    title="Klik untuk edit catatan"
-                  >
-                    <MessageSquare className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5 group-hover:text-indigo-500" />
-                    <span
-                      className={cn(
-                        'flex-1 min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] break-words text-xs leading-relaxed',
-                        bug.note
-                          ? 'text-slate-700 dark:text-slate-200'
-                          : 'text-slate-400 dark:text-slate-500 italic'
-                      )}
-                    >
-                      {bug.note || 'Tambah catatan...'}
-                    </span>
-                  </button>
-                )}
+              {/* Note Dev & Note QA */}
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                <div className="space-y-1">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Note Dev
+                  </span>
+                  {renderNoteEditor(
+                    bug.id,
+                    'dev_note',
+                    dev_note,
+                    'Tambah note dev...',
+                    false
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Note QA
+                  </span>
+                  {renderNoteEditor(
+                    bug.id,
+                    'qa_note',
+                    qa_note,
+                    'Tambah note QA...',
+                    isDev
+                  )}
+                </div>
               </div>
 
               {/* Card Footer Actions (Separated from Note) */}

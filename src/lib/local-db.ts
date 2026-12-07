@@ -5,7 +5,7 @@ import type {
   MediaItem,
   Project,
 } from '@/types/bugflow';
-import { generateShareToken, getNextBugCode } from '@/lib/utils';
+import { extractBugNotes, generateShareToken, getNextBugCode } from '@/lib/utils';
 
 const DB_NAME = 'bugflow_qa_db';
 const DB_VERSION = 1;
@@ -116,7 +116,10 @@ export function subscribeLocalRealtime(projectId: string, onChange: () => void):
 }
 
 async function hydrateBugMedia(db: IDBDatabase, bug: Bug): Promise<Bug> {
-  if (!bug.documentation || bug.documentation.length === 0) return bug;
+  const { dev_note, qa_note } = extractBugNotes(bug);
+  if (!bug.documentation || bug.documentation.length === 0) {
+    return { ...bug, dev_note, qa_note };
+  }
 
   const hydratedDocs: MediaItem[] = await Promise.all(
     bug.documentation.map(async (item) => {
@@ -143,7 +146,7 @@ async function hydrateBugMedia(db: IDBDatabase, bug: Bug): Promise<Bug> {
     })
   );
 
-  return { ...bug, documentation: hydratedDocs };
+  return { ...bug, documentation: hydratedDocs, dev_note, qa_note };
 }
 
 let seedPromise: Promise<void> | null = null;
@@ -465,7 +468,9 @@ export async function localCreateBug(
     dev_status: input.dev_status,
     priority: input.priority,
     qa_status: input.qa_status,
-    note: input.note?.trim() || null,
+    note: input.qa_note?.trim() || input.dev_note?.trim() || null,
+    dev_note: input.dev_note?.trim() || null,
+    qa_note: input.qa_note?.trim() || null,
     created_at: now,
     updated_at: now,
   };
@@ -530,6 +535,9 @@ export async function localDevUpdateBug(
   const allowedPatch: DevAllowedPatch = {};
   if (patch.dev_status !== undefined) {
     allowedPatch.dev_status = patch.dev_status;
+  }
+  if (patch.dev_note !== undefined) {
+    allowedPatch.dev_note = patch.dev_note;
   }
   if (patch.note !== undefined) {
     allowedPatch.note = patch.note;
