@@ -540,7 +540,7 @@ export function BugTable({
                         </div>
                         <div className="min-w-0">
                           <div className="mb-1">
-                            <span className="inline-block rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
+                            <span className="inline-block rounded border border-emerald-200/80 bg-emerald-100/80 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:border-emerald-400/40 dark:bg-emerald-500/20 dark:text-emerald-200">
                               Expected
                             </span>
                           </div>
@@ -722,8 +722,8 @@ export function BugTable({
                     {bug.actual_result}
                   </p>
                 </div>
-                <div className="rounded-xl bg-emerald-50/70 border border-emerald-100 p-2.5 dark:bg-emerald-950/30 dark:border-emerald-900/50">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 mb-1">
+                <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-2.5 dark:bg-emerald-500/15 dark:border-emerald-400/35">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-200 mb-1">
                     Expected
                   </div>
                   <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-700 dark:text-slate-200">
