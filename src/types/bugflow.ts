@@ -102,7 +102,7 @@ export const PRIORITY_BADGE_STYLES: Record<Priority, string> = {
   'P1 - High':
     'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 dark:bg-rose-950 dark:text-rose-200 dark:border-rose-800 dark:hover:bg-rose-900',
   'P2 - Medium':
-    'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-800 dark:hover:bg-amber-900',
+    'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100 dark:bg-yellow-500/25 dark:text-yellow-200 dark:border-yellow-400/60 dark:hover:bg-yellow-500/35',
   'P3 - Low':
     'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200/70 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-700',
 };
