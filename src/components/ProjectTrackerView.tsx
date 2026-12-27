@@ -103,6 +103,7 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
   const [copiedLinkType, setCopiedLinkType] = useState<'dev' | 'qa' | null>(null);
   const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
   const [deletingProjectLoading, setDeletingProjectLoading] = useState(false);
+  const [deletingBugTarget, setDeletingBugTarget] = useState<Bug | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [notifyingDev, setNotifyingDev] = useState(false);
   const [devNotified, setDevNotified] = useState(false);
@@ -625,17 +626,21 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
     }
   };
 
-  const handleDeleteBug = async (bug: Bug) => {
+  const handleDeleteBug = (bug: Bug) => {
     if (isDev) return;
-    const confirmed = window.confirm(`Hapus ${bug.bug_code}?`);
-    if (!confirmed) return;
+    setDeletingBugTarget(bug);
+  };
 
+  const handleConfirmDeleteBug = async () => {
+    if (isDev || !deletingBugTarget) return;
+    const bug = deletingBugTarget;
     const bugKey = String(bug.id);
     setDeletingBugIds((prev) => new Set(prev).add(bugKey));
     try {
       await deleteBug(bug.id);
       setBugs((prev) => prev.filter((b) => b.id !== bug.id));
       toast.success(`${bug.bug_code} dihapus`);
+      setDeletingBugTarget(null);
     } catch (err) {
       toast.error(
         'Gagal menghapus',
@@ -1188,6 +1193,25 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
             loading={deletingProjectLoading}
             onCancel={() => setDeleteProjectOpen(false)}
             onConfirm={handleConfirmDeleteProject}
+          />
+          <ConfirmDeleteModal
+            open={Boolean(deletingBugTarget)}
+            title={`Hapus "${deletingBugTarget?.bug_code ?? ''}"?`}
+            description="Laporan bug ini beserta media lampirannya akan dihapus permanen."
+            confirmLabel="Hapus Bug"
+            loading={Boolean(
+              deletingBugTarget && deletingBugIds.has(String(deletingBugTarget.id))
+            )}
+            onCancel={() => {
+              if (
+                deletingBugTarget &&
+                deletingBugIds.has(String(deletingBugTarget.id))
+              ) {
+                return;
+              }
+              setDeletingBugTarget(null);
+            }}
+            onConfirm={handleConfirmDeleteBug}
           />
         </>
       )}
