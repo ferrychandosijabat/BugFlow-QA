@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   Bug as BugIcon,
@@ -36,6 +37,7 @@ function getStoredProjectColors(): Record<string, string> {
 }
 
 export default function HomePage() {
+  const router = useRouter();
   const toast = useToast();
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
@@ -279,8 +281,18 @@ export default function HomePage() {
               return (
                 <div
                   key={project.id}
+                  role="link"
+                  tabIndex={0}
+                  onClick={() => router.push(`/p/${project.share_token}`)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      router.push(`/p/${project.share_token}`);
+                    }
+                  }}
                   className={cn(
-                    'group flex flex-col justify-between rounded-2xl border p-5 shadow-xs hover:shadow-md transition-all',
+                    'group cursor-pointer flex flex-col justify-between rounded-2xl border p-5 shadow-xs hover:shadow-md transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500/40',
                     colorPreset.cardClass
                   )}
                 >
@@ -298,9 +310,10 @@ export default function HomePage() {
                         )}
                         <button
                           type="button"
-                          onClick={() =>
-                            setOpenColorPickerId(isPickerOpen ? null : project.id)
-                          }
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenColorPickerId(isPickerOpen ? null : project.id);
+                          }}
                           className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/80 bg-white/70 text-slate-500 hover:bg-white hover:text-slate-800 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors"
                           title="Pilih warna kontainer proyek"
                           aria-label={`Pilih warna ${project.name}`}
@@ -329,7 +342,10 @@ export default function HomePage() {
                     </div>
 
                     {isPickerOpen && (
-                      <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/90 p-2 dark:border-slate-700/90 dark:bg-slate-900/90">
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/90 p-2 dark:border-slate-700/90 dark:bg-slate-900/90"
+                      >
                         {PROJECT_CARD_COLORS.map((preset) => (
                           <button
                             key={preset.id}
@@ -349,7 +365,10 @@ export default function HomePage() {
                     )}
                   </div>
 
-                  <div className="mt-5 flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200/70 dark:border-slate-800/80">
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="mt-5 flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200/70 dark:border-slate-800/80"
+                  >
                     <Link
                       href={`/p/${project.share_token}`}
                       className="inline-flex flex-1 min-w-[120px] items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-600 dark:bg-indigo-600 dark:hover:bg-indigo-500 transition-colors"
