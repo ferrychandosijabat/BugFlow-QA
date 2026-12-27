@@ -5,7 +5,6 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  Check,
   ExternalLink,
   Figma,
   Film,
@@ -18,7 +17,6 @@ import {
   Smartphone,
   TabletSmartphone,
   Trash2,
-  X,
 } from 'lucide-react';
 import {
   DEV_STATUSES,
@@ -345,21 +343,20 @@ export function BugTable({
             className="w-full rounded-lg border border-indigo-300 bg-white p-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-700 dark:bg-slate-800 dark:text-slate-100"
             placeholder={placeholder}
           />
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => saveNote(bugId, field)}
-              className="inline-flex items-center gap-1 rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-indigo-700"
+              className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 transition-colors"
             >
-              <Check className="h-3 w-3" />
               Simpan
             </button>
             <button
               type="button"
               onClick={() => setEditingNoteKey(null)}
-              className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 transition-colors"
             >
-              <X className="h-3 w-3" />
+              Batal
             </button>
           </div>
         </div>
