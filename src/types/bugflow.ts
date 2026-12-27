@@ -34,6 +34,7 @@ export type ProjectCollaborationEvent =
 
 export interface NotificationHistoryItem {
   id: string;
+  groupKey?: string;
   title: string;
   description: string;
   badge: string;

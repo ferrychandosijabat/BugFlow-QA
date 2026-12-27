@@ -109,6 +109,7 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [notifyingDev, setNotifyingDev] = useState(false);
   const [devNotified, setDevNotified] = useState(false);
+  const [notifyCooldownSec, setNotifyCooldownSec] = useState(0);
   const [savingBugIds, setSavingBugIds] = useState<Set<string>>(() => new Set());
   const [deletingBugIds, setDeletingBugIds] = useState<Set<string>>(() => new Set());
   const [notifications, setNotifications] = useState<NotificationHistoryItem[]>([]);
@@ -116,6 +117,29 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
   const notifStorageKey = project?.id
     ? `bugflow_notif_history_v1_${project.id}_${mode}`
     : null;
+  const notifyCooldownKey = project?.id
+    ? `bugflow_notify_dev_cooldown_v1_${project.id}`
+    : null;
+
+  useEffect(() => {
+    if (!notifyCooldownKey || isDev) return;
+    try {
+      const raw = window.localStorage.getItem(notifyCooldownKey);
+      const until = raw ? Number.parseInt(raw, 10) : 0;
+      const remaining = Math.ceil((until - Date.now()) / 1000);
+      setNotifyCooldownSec(remaining > 0 ? remaining : 0);
+    } catch {
+      setNotifyCooldownSec(0);
+    }
+  }, [notifyCooldownKey, isDev]);
+
+  useEffect(() => {
+    if (notifyCooldownSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setNotifyCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [notifyCooldownSec]);
 
   useEffect(() => {
     if (!notifStorageKey) return;
@@ -155,25 +179,72 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
   bugsRef.current = bugs;
   const selfMutatedIdsRef = useRef<Map<string, number>>(new Map());
   const recentAlertKeysRef = useRef<Map<string, number>>(new Map());
+  const recentGroupKeysRef = useRef<Map<string, number>>(new Map());
+  const toastBurstTimestampsRef = useRef<number[]>([]);
 
   const pushDedupedNotify = useCallback(
-    (dedupeKey: string, title: string, description: string, badge: string) => {
+    (
+      dedupeKey: string,
+      title: string,
+      description: string,
+      badge: string,
+      groupKey?: string
+    ) => {
       const now = Date.now();
-      const last = recentAlertKeysRef.current.get(dedupeKey) ?? 0;
-      if (now - last < 3000) return;
+
+      // 1. Exact duplicate suppression (15s window)
+      const lastExact = recentAlertKeysRef.current.get(dedupeKey) ?? 0;
+      if (now - lastExact < 15000) return;
       recentAlertKeysRef.current.set(dedupeKey, now);
-      toast.notify(title, description, { badge, durationMs: 6500 });
-      persistNotifications((prev) => [
-        {
+
+      // 2. Per-group cooldown (30s for QA Ready, 5s for same-bug updates)
+      const groupCooldownMs = groupKey?.startsWith('qa-ready:') ? 30000 : 5000;
+      const lastGroup = groupKey ? recentGroupKeysRef.current.get(groupKey) ?? 0 : 0;
+      const isGroupThrottled = Boolean(groupKey && now - lastGroup < groupCooldownMs);
+      if (groupKey && !isGroupThrottled) {
+        recentGroupKeysRef.current.set(groupKey, now);
+      }
+
+      // 3. Global burst cap: max 4 floating toasts per 30s window
+      if (!isGroupThrottled) {
+        toastBurstTimestampsRef.current = toastBurstTimestampsRef.current.filter(
+          (ts) => now - ts < 30000
+        );
+        if (toastBurstTimestampsRef.current.length < 4) {
+          toastBurstTimestampsRef.current.push(now);
+          toast.notify(title, description, { badge, durationMs: 6500 });
+        } else {
+          const lastSummary = recentAlertKeysRef.current.get('burst-summary') ?? 0;
+          if (now - lastSummary > 15000) {
+            recentAlertKeysRef.current.set('burst-summary', now);
+            toast.info(
+              'Beberapa pembaruan masuk',
+              'Cek ikon lonceng untuk melihat seluruh riwayat notifikasi.'
+            );
+          }
+        }
+      } else if (groupKey?.startsWith('qa-ready:')) {
+        // Drop repeated QA Ready pings during 30s cooldown completely
+        return;
+      }
+
+      // 4. Coalesce unread history items sharing the same groupKey
+      persistNotifications((prev) => {
+        const entry: NotificationHistoryItem = {
           id: `${now}-${Math.random().toString(36).slice(2, 7)}`,
+          groupKey,
           title,
           description,
           badge,
           createdAt: new Date(now).toISOString(),
           read: false,
-        },
-        ...prev,
-      ]);
+        };
+        if (groupKey) {
+          const filtered = prev.filter((item) => !(item.groupKey === groupKey && !item.read));
+          return [entry, ...filtered];
+        }
+        return [entry, ...prev];
+      });
     },
     [toast, persistNotifications]
   );
@@ -201,7 +272,8 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
                 `dev-status:${key}:${nextBug.dev_status}`,
                 `${nextBug.bug_code} • Dev Status diubah`,
                 `Status diubah menjadi "${nextBug.dev_status}" dari Dev Link.`,
-                'Dev Update'
+                'Dev Update',
+                `bug:${key}`
               );
             }
           }
@@ -283,7 +355,8 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
             `dev-status:${collabEvent.bugId}:${collabEvent.devStatus}`,
             `${collabEvent.bugCode} • Dev Status diubah`,
             `Status diubah menjadi "${collabEvent.devStatus}" dari Dev Link.`,
-            'Dev Update'
+            'Dev Update',
+            `bug:${collabEvent.bugId}`
           );
         } else if (collabEvent.type === 'qa_ready_notify' && isDev) {
           const countText =
@@ -294,7 +367,8 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
             `qa-ready:${collabEvent.ts}`,
             `Laporan bug siap dikerjakan!`,
             `QA menandai "${collabEvent.projectName}": ${countText}`,
-            'QA Ready'
+            'QA Ready',
+            `qa-ready:${project.id}`
           );
         }
       }
@@ -580,7 +654,7 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
   };
 
   const handleNotifyDev = async () => {
-    if (!project || isDev) return;
+    if (!project || isDev || notifyingDev || notifyCooldownSec > 0) return;
     setNotifyingDev(true);
     try {
       await notifyDevProjectReady(project.id, {
@@ -588,6 +662,14 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
         pendingCount: counts.needDevFix,
       });
       setDevNotified(true);
+      setNotifyCooldownSec(60);
+      if (notifyCooldownKey) {
+        try {
+          window.localStorage.setItem(notifyCooldownKey, String(Date.now() + 60000));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
       toast.success(
         'Notifikasi terkirim ke Dev Link',
         counts.needDevFix > 0
@@ -768,10 +850,14 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
             {!isDev && (
               <button
                 type="button"
-                disabled={notifyingDev}
+                disabled={notifyingDev || notifyCooldownSec > 0}
                 onClick={() => void handleNotifyDev()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-900/50 transition-colors"
-                title="Beri tahu Developer bahwa bug report sudah siap dikerjakan"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60 disabled:cursor-not-allowed dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-900/50 transition-colors"
+                title={
+                  notifyCooldownSec > 0
+                    ? `Tunggu ${notifyCooldownSec} detik sebelum mengirim notifikasi lagi`
+                    : 'Beri tahu Developer bahwa bug report sudah siap dikerjakan'
+                }
               >
                 {notifyingDev ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -781,7 +867,13 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
                   <BellRing className="h-3.5 w-3.5" />
                 )}
                 <span className="hidden sm:inline">
-                  {notifyingDev ? 'Mengirim...' : devNotified ? 'Terkirim' : 'Notify Dev'}
+                  {notifyingDev
+                    ? 'Mengirim...'
+                    : notifyCooldownSec > 0
+                      ? devNotified
+                        ? `Terkirim (${notifyCooldownSec}s)`
+                        : `Notify Dev (${notifyCooldownSec}s)`
+                      : 'Notify Dev'}
                 </span>
               </button>
             )}
