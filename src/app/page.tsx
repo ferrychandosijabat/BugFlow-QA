@@ -13,7 +13,6 @@ import {
   Lock,
   Palette,
   RefreshCw,
-  Settings,
   Trash2,
 } from 'lucide-react';
 import { PROJECT_CARD_COLORS, type Project } from '@/types/bugflow';
@@ -21,7 +20,6 @@ import { createProject, deleteProject, listBugs, listProjects } from '@/lib/repo
 import { cn, formatTimestamp } from '@/lib/utils';
 import { useToast } from '@/components/ToastProvider';
 import { ThemeToggle } from '@/components/ThemeProvider';
-import { SetupGuideModal } from '@/components/SetupGuideModal';
 import { ConfirmDeleteModal } from '@/components/ConfirmDeleteModal';
 
 const PROJECT_COLORS_STORAGE_KEY = 'bugflow_project_colors_v1';
@@ -43,7 +41,6 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [newName, setNewName] = useState('');
   const [newPin, setNewPin] = useState('');
@@ -198,16 +195,6 @@ export default function HomePage() {
 
           <div className="flex items-center gap-2">
             <ThemeToggle />
-
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 transition-colors"
-              title="Pengaturan"
-              aria-label="Pengaturan"
-            >
-              <Settings className="h-4 w-4" />
-            </button>
 
             <button
               type="button"
@@ -511,8 +498,6 @@ export default function HomePage() {
           </div>
         </div>
       )}
-
-      <SetupGuideModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       <ConfirmDeleteModal
         open={Boolean(deletingProject)}

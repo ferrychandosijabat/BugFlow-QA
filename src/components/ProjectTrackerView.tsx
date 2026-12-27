@@ -18,7 +18,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Settings,
   ShieldCheck,
   Trash2,
   Wrench,
@@ -66,7 +65,6 @@ import { BugTable } from '@/components/BugTable';
 import { BugFormDrawer } from '@/components/BugFormDrawer';
 import { MediaLightboxModal } from '@/components/MediaLightboxModal';
 import { PinGate } from '@/components/PinGate';
-import { SetupGuideModal } from '@/components/SetupGuideModal';
 import { ConfirmDeleteModal } from '@/components/ConfirmDeleteModal';
 import { NotificationHistoryButton } from '@/components/NotificationHistoryButton';
 
@@ -102,7 +100,6 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
     bug: Bug | null;
     index: number;
   }>({ bug: null, index: 0 });
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [copiedLinkType, setCopiedLinkType] = useState<'dev' | 'qa' | null>(null);
   const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
   const [deletingProjectLoading, setDeletingProjectLoading] = useState(false);
@@ -381,7 +378,7 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (drawerOpen || lightboxState.bug || settingsOpen) return;
+      if (drawerOpen || lightboxState.bug) return;
 
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
@@ -403,7 +400,7 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isDev, project, pinUnlocked, drawerOpen, lightboxState.bug, settingsOpen]);
+  }, [isDev, project, pinUnlocked, drawerOpen, lightboxState.bug]);
 
   const counts = useMemo(() => {
     let needDevFix = 0;
@@ -826,26 +823,15 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
             <ThemeToggle />
 
             {!isDev && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(true)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-                  title="Pengaturan"
-                  aria-label="Pengaturan"
-                >
-                  <Settings className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteProjectOpen(true)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-rose-800 dark:hover:bg-rose-950/60 dark:hover:text-rose-400 transition-colors"
-                  title="Hapus proyek"
-                  aria-label="Hapus proyek"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => setDeleteProjectOpen(true)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-rose-800 dark:hover:bg-rose-950/60 dark:hover:text-rose-400 transition-colors"
+                title="Hapus proyek"
+                aria-label="Hapus proyek"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
             )}
             {!isDev && (
               <button
@@ -1194,9 +1180,7 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
               setEditingBug(null);
             }}
             onSubmit={handleSaveBug}
-            onOpenSettings={() => setSettingsOpen(true)}
           />
-          <SetupGuideModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
           <ConfirmDeleteModal
             open={deleteProjectOpen}
             title={`Hapus "${project.name}"?`}
