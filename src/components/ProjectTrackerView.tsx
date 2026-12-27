@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   Bug as BugIcon,
@@ -17,6 +18,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Trash2,
   Wrench,
   X,
 } from 'lucide-react';
@@ -42,6 +44,7 @@ import {
 import {
   createBug,
   deleteBug,
+  deleteProject,
   devUpdateBug,
   getProjectByDevToken,
   getProjectByToken,
@@ -59,6 +62,7 @@ import { BugFormDrawer } from '@/components/BugFormDrawer';
 import { MediaLightboxModal } from '@/components/MediaLightboxModal';
 import { PinGate } from '@/components/PinGate';
 import { SetupGuideModal } from '@/components/SetupGuideModal';
+import { ConfirmDeleteModal } from '@/components/ConfirmDeleteModal';
 
 interface ProjectTrackerViewProps {
   mode: UserRole;
@@ -66,6 +70,7 @@ interface ProjectTrackerViewProps {
 }
 
 export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
+  const router = useRouter();
   const toast = useToast();
   const isDev = mode === 'dev';
 
@@ -93,6 +98,8 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
   }>({ bug: null, index: 0 });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [copiedLinkType, setCopiedLinkType] = useState<'dev' | 'qa' | null>(null);
+  const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
+  const [deletingProjectLoading, setDeletingProjectLoading] = useState(false);
 
   const fetchBugs = useCallback(
     async (projectId: string) => {
@@ -421,6 +428,22 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
     }
   };
 
+  const handleConfirmDeleteProject = async () => {
+    if (isDev || !project?.share_token) return;
+    setDeletingProjectLoading(true);
+    try {
+      await deleteProject(project.share_token);
+      toast.success('Proyek dihapus', project.name);
+      router.push('/');
+    } catch (err) {
+      toast.error(
+        'Gagal menghapus proyek',
+        err instanceof Error ? err.message : 'Terjadi kesalahan.'
+      );
+      setDeletingProjectLoading(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
@@ -514,6 +537,28 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
           <div className="flex flex-wrap items-center gap-2">
             <ThemeToggle />
 
+            {!isDev && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                  title="Pengaturan"
+                  aria-label="Pengaturan"
+                >
+                  <Settings className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteProjectOpen(true)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-rose-800 dark:hover:bg-rose-950/60 dark:hover:text-rose-400 transition-colors"
+                  title="Hapus proyek"
+                  aria-label="Hapus proyek"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={handleCopyDevLink}
@@ -831,6 +876,14 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
             onOpenSettings={() => setSettingsOpen(true)}
           />
           <SetupGuideModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+          <ConfirmDeleteModal
+            open={deleteProjectOpen}
+            title={`Hapus "${project.name}"?`}
+            description="Proyek ini beserta seluruh laporan bug dan media lampirannya akan dihapus permanen."
+            loading={deletingProjectLoading}
+            onCancel={() => setDeleteProjectOpen(false)}
+            onConfirm={handleConfirmDeleteProject}
+          />
         </>
       )}
 

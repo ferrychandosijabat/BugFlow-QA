@@ -13,6 +13,7 @@ const STORE_PROJECTS = 'projects';
 const STORE_BUGS = 'bugs';
 const STORE_MEDIA = 'media_blobs';
 const REALTIME_CHANNEL = 'bugflow_realtime_v1';
+const DEMO_SEEDED_KEY = 'bugflow_demo_seeded_v1';
 
 interface MediaBlobRecord {
   key: string;
@@ -156,9 +157,16 @@ export async function ensureDemoSeed(): Promise<void> {
 
   seedPromise = (async () => {
     const db = await openDatabase();
+    const alreadySeeded =
+      typeof window !== 'undefined' && window.localStorage.getItem(DEMO_SEEDED_KEY) === 'true';
     const tx = db.transaction(STORE_PROJECTS, 'readonly');
     const existing = await requestToPromise<Project[]>(tx.objectStore(STORE_PROJECTS).getAll());
-    if (existing.length > 0) return;
+    if (existing.length > 0 || alreadySeeded) {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(DEMO_SEEDED_KEY, 'true');
+      }
+      return;
+    }
 
     const now = Date.now();
     const project1Id = 'demo-proj-sprint-12';
@@ -353,6 +361,9 @@ export async function ensureDemoSeed(): Promise<void> {
     for (const p of projects) pStore.add(p);
     for (const b of seedBugs) bStore.add(b);
     await txDone(writeTx);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(DEMO_SEEDED_KEY, 'true');
+    }
   })();
 
   try {
@@ -427,6 +438,58 @@ export async function localGetProjectByDevToken(devToken: string): Promise<Proje
     share_token: '',
     dev_token: devToken,
   };
+}
+
+export async function localDeleteProject(token: string): Promise<void> {
+  await ensureDemoSeed();
+  const db = await openDatabase();
+
+  const findTx = db.transaction(STORE_PROJECTS, 'readonly');
+  const project = await requestToPromise<Project | undefined>(
+    findTx.objectStore(STORE_PROJECTS).index('by_token').get(token)
+  );
+  if (!project) {
+    throw new Error('Proyek tidak ditemukan.');
+  }
+
+  const bugReadTx = db.transaction(STORE_BUGS, 'readonly');
+  const bugs = await requestToPromise<Bug[]>(
+    bugReadTx.objectStore(STORE_BUGS).index('by_project').getAll(project.id)
+  );
+
+  const blobKeys: string[] = [];
+  for (const bug of bugs) {
+    if (Array.isArray(bug.documentation)) {
+      for (const item of bug.documentation) {
+        if (item.localBlobKey) {
+          blobKeys.push(item.localBlobKey);
+        }
+      }
+    }
+  }
+
+  const writeTx = db.transaction([STORE_PROJECTS, STORE_BUGS, STORE_MEDIA], 'readwrite');
+  const mStore = writeTx.objectStore(STORE_MEDIA);
+  const bStore = writeTx.objectStore(STORE_BUGS);
+  const pStore = writeTx.objectStore(STORE_PROJECTS);
+
+  for (const key of blobKeys) {
+    mStore.delete(key);
+    const cachedUrl = blobUrlCache.get(key);
+    if (cachedUrl) {
+      URL.revokeObjectURL(cachedUrl);
+      blobUrlCache.delete(key);
+    }
+  }
+
+  for (const bug of bugs) {
+    bStore.delete(bug.id);
+  }
+
+  pStore.delete(project.id);
+  await txDone(writeTx);
+
+  notifyTabs(project.id);
 }
 
 export async function localListBugs(projectId: string): Promise<Bug[]> {

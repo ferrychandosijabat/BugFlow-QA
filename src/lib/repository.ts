@@ -9,6 +9,7 @@ import {
   localCreateBug,
   localCreateProject,
   localDeleteBug,
+  localDeleteProject,
   localDevUpdateBug,
   localGetProjectByDevToken,
   localGetProjectByToken,
@@ -80,6 +81,17 @@ export async function getProjectByToken(token: string): Promise<Project | null> 
   if (res.status === 404) return null;
   const data = await parseApiJson<{ project: Project }>(res);
   return data.project;
+}
+
+export async function deleteProject(shareToken: string): Promise<void> {
+  if (!isSupabaseConfigured()) {
+    return localDeleteProject(shareToken);
+  }
+
+  const res = await fetch(`/api/projects/${encodeURIComponent(shareToken)}`, {
+    method: 'DELETE',
+  });
+  await parseApiJson<{ ok: boolean }>(res);
 }
 
 export async function verifyProjectPin(token: string, pin: string): Promise<boolean> {

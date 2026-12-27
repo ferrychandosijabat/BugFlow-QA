@@ -11,13 +11,15 @@ import {
   Lock,
   Palette,
   Settings,
+  Trash2,
 } from 'lucide-react';
 import { PROJECT_CARD_COLORS, type Project } from '@/types/bugflow';
-import { createProject, listBugs, listProjects } from '@/lib/repository';
+import { createProject, deleteProject, listBugs, listProjects } from '@/lib/repository';
 import { cn, formatTimestamp } from '@/lib/utils';
 import { useToast } from '@/components/ToastProvider';
 import { ThemeToggle } from '@/components/ThemeProvider';
 import { SetupGuideModal } from '@/components/SetupGuideModal';
+import { ConfirmDeleteModal } from '@/components/ConfirmDeleteModal';
 
 const PROJECT_COLORS_STORAGE_KEY = 'bugflow_project_colors_v1';
 
@@ -42,6 +44,8 @@ export default function HomePage() {
   const [newPin, setNewPin] = useState('');
   const [newColor, setNewColor] = useState<string>('default');
   const [creating, setCreating] = useState(false);
+  const [deletingProject, setDeletingProject] = useState<Project | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const [projectColors, setProjectColors] = useState<Record<string, string>>({});
   const [openColorPickerId, setOpenColorPickerId] = useState<string | null>(null);
@@ -144,6 +148,24 @@ export default function HomePage() {
       toast.success('QA Link disalin!', name);
     } catch {
       toast.info('Salin URL QA:', qaUrl);
+    }
+  };
+
+  const handleConfirmDeleteProject = async () => {
+    if (!deletingProject) return;
+    setIsDeleting(true);
+    try {
+      await deleteProject(deletingProject.share_token);
+      setProjects((prev) => prev.filter((p) => p.id !== deletingProject.id));
+      toast.success('Proyek dihapus', deletingProject.name);
+      setDeletingProject(null);
+    } catch (err) {
+      toast.error(
+        'Gagal menghapus proyek',
+        err instanceof Error ? err.message : 'Terjadi kesalahan.'
+      );
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -328,6 +350,15 @@ export default function HomePage() {
                       <Copy className="h-3.5 w-3.5 text-slate-400" />
                       QA Link
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeletingProject(project)}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-rose-800 dark:hover:bg-rose-950/60 dark:hover:text-rose-400 transition-colors"
+                      title="Hapus proyek"
+                      aria-label={`Hapus proyek ${project.name}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
               );
@@ -437,6 +468,15 @@ export default function HomePage() {
       )}
 
       <SetupGuideModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+
+      <ConfirmDeleteModal
+        open={Boolean(deletingProject)}
+        title={`Hapus "${deletingProject?.name ?? ''}"?`}
+        description="Proyek ini beserta seluruh laporan bug dan media lampirannya akan dihapus permanen."
+        loading={isDeleting}
+        onCancel={() => setDeletingProject(null)}
+        onConfirm={handleConfirmDeleteProject}
+      />
     </div>
   );
 }
