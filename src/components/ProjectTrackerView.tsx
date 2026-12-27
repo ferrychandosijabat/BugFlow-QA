@@ -17,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
   ShieldCheck,
   Trash2,
   Wrench,
@@ -100,9 +101,13 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
   const [copiedLinkType, setCopiedLinkType] = useState<'dev' | 'qa' | null>(null);
   const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
   const [deletingProjectLoading, setDeletingProjectLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [savingBugIds, setSavingBugIds] = useState<Set<string>>(() => new Set());
+  const [deletingBugIds, setDeletingBugIds] = useState<Set<string>>(() => new Set());
 
   const fetchBugs = useCallback(
-    async (projectId: string) => {
+    async (projectId: string, showSpinner = false) => {
+      if (showSpinner) setRefreshing(true);
       try {
         const data = await listBugs(projectId);
         setBugs(data);
@@ -111,6 +116,8 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
           'Gagal menyinkronkan bug',
           err instanceof Error ? err.message : 'Coba muat ulang halaman.'
         );
+      } finally {
+        if (showSpinner) setRefreshing(false);
       }
     },
     [toast]
@@ -348,6 +355,16 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
     if (!project) return;
     const previous = bugs.find((b) => b.id === bugId);
     if (!previous) return;
+    const bugKey = String(bugId);
+
+    const markSaving = (active: boolean) => {
+      setSavingBugIds((prev) => {
+        const next = new Set(prev);
+        if (active) next.add(bugKey);
+        else next.delete(bugKey);
+        return next;
+      });
+    };
 
     if (isDev) {
       const devPatch: DevAllowedPatch = {};
@@ -368,6 +385,7 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
         updated_at: new Date().toISOString(),
       };
       setBugs((prev) => prev.map((b) => (b.id === bugId ? optimisticBug : b)));
+      markSaving(true);
 
       try {
         const persisted = await devUpdateBug(token, project.id, bugId, devPatch);
@@ -378,6 +396,8 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
           'Gagal menyimpan',
           err instanceof Error ? err.message : 'Perubahan dikembalikan.'
         );
+      } finally {
+        markSaving(false);
       }
       return;
     }
@@ -393,6 +413,7 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
       updated_at: new Date().toISOString(),
     };
     setBugs((prev) => prev.map((b) => (b.id === bugId ? optimisticBug : b)));
+    markSaving(true);
 
     try {
       const persisted = await updateBug(bugId, effectivePatch);
@@ -406,6 +427,8 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
         'Gagal menyimpan',
         err instanceof Error ? err.message : 'Perubahan dikembalikan.'
       );
+    } finally {
+      markSaving(false);
     }
   };
 
@@ -414,17 +437,23 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
     const confirmed = window.confirm(`Hapus ${bug.bug_code}?`);
     if (!confirmed) return;
 
-    const prevBugs = bugs;
-    setBugs((prev) => prev.filter((b) => b.id !== bug.id));
+    const bugKey = String(bug.id);
+    setDeletingBugIds((prev) => new Set(prev).add(bugKey));
     try {
       await deleteBug(bug.id);
+      setBugs((prev) => prev.filter((b) => b.id !== bug.id));
       toast.success(`${bug.bug_code} dihapus`);
     } catch (err) {
-      setBugs(prevBugs);
       toast.error(
         'Gagal menghapus',
         err instanceof Error ? err.message : 'Terjadi kesalahan.'
       );
+    } finally {
+      setDeletingBugIds((prev) => {
+        const next = new Set(prev);
+        next.delete(bugKey);
+        return next;
+      });
     }
   };
 
@@ -535,6 +564,24 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {savingBugIds.size > 0 && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-300">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Menyimpan...
+              </span>
+            )}
+
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => void fetchBugs(project.id, true)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+              title="Refresh data bug"
+              aria-label="Refresh data bug"
+            >
+              <RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin text-indigo-600 dark:text-indigo-400')} />
+            </button>
+
             <ThemeToggle />
 
             {!isDev && (
@@ -848,6 +895,8 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
           role={mode}
           idSortOrder={idSortOrder}
           onToggleIdSort={toggleIdSort}
+          savingBugIds={savingBugIds}
+          deletingBugIds={deletingBugIds}
           onOpenMedia={(bug, index) => setLightboxState({ bug, index })}
           onEditBug={
             isDev

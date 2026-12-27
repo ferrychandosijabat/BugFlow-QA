@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface StatusSelectBadgeProps<T extends string> {
@@ -12,6 +12,7 @@ interface StatusSelectBadgeProps<T extends string> {
   ariaLabel: string;
   className?: string;
   disabled?: boolean;
+  loading?: boolean;
 }
 
 export function StatusSelectBadge<T extends string>({
@@ -22,6 +23,7 @@ export function StatusSelectBadge<T extends string>({
   ariaLabel,
   className,
   disabled = false,
+  loading = false,
 }: StatusSelectBadgeProps<T>) {
   if (disabled) {
     return (
@@ -43,9 +45,10 @@ export function StatusSelectBadge<T extends string>({
       <select
         aria-label={ariaLabel}
         value={value}
+        disabled={loading}
         onChange={(e) => onChange(e.target.value as T)}
         className={cn(
-          'appearance-none cursor-pointer rounded-full border pl-2.5 pr-6 py-1 text-xs font-semibold leading-tight transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40',
+          'appearance-none cursor-pointer rounded-full border pl-2.5 pr-6 py-1 text-xs font-semibold leading-tight transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 disabled:opacity-65 disabled:cursor-wait',
           styles[value]
         )}
       >
@@ -59,7 +62,11 @@ export function StatusSelectBadge<T extends string>({
           </option>
         ))}
       </select>
-      <ChevronDown className="pointer-events-none absolute right-2 h-3 w-3 opacity-70" />
+      {loading ? (
+        <Loader2 className="pointer-events-none absolute right-2 h-3 w-3 animate-spin opacity-80" />
+      ) : (
+        <ChevronDown className="pointer-events-none absolute right-2 h-3 w-3 opacity-70" />
+      )}
     </div>
   );
 }

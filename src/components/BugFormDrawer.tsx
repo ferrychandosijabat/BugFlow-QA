@@ -665,7 +665,13 @@ export function BugFormDrawer({
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60 shadow-sm"
             >
               {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {editingBug ? 'Simpan' : 'Submit'}
+              {submitting
+                ? editingBug
+                  ? 'Menyimpan...'
+                  : 'Mengirim...'
+                : editingBug
+                  ? 'Simpan'
+                  : 'Submit'}
             </button>
           </div>
         </form>

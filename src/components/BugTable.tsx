@@ -11,6 +11,7 @@ import {
   Film,
   Globe,
   LayoutDashboard,
+  Loader2,
   MessageSquare,
   Pencil,
   Play,
@@ -42,6 +43,8 @@ interface BugTableProps {
   role?: UserRole;
   idSortOrder?: 'default' | 'asc' | 'desc';
   onToggleIdSort?: () => void;
+  savingBugIds?: Set<string>;
+  deletingBugIds?: Set<string>;
   onOpenMedia: (bug: Bug, startIndex: number) => void;
   onEditBug?: (bug: Bug) => void;
   onDeleteBug?: (bug: Bug) => void;
@@ -213,6 +216,8 @@ export function BugTable({
   role = 'qa',
   idSortOrder = 'default',
   onToggleIdSort,
+  savingBugIds,
+  deletingBugIds,
   onOpenMedia,
   onEditBug,
   onDeleteBug,
@@ -480,13 +485,17 @@ export function BugTable({
               {bugs.map((bug) => {
                 const retestReady = isReadyForQaRetest(bug);
                 const { dev_note, qa_note } = extractBugNotes(bug);
+                const bugKey = String(bug.id);
+                const isSaving = Boolean(savingBugIds?.has(bugKey));
+                const isDeleting = Boolean(deletingBugIds?.has(bugKey));
 
                 return (
                   <tr
-                    key={String(bug.id)}
+                    key={bugKey}
                     className={cn(
                       'align-top transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40',
-                      retestReady && 'bg-violet-50/25 hover:bg-violet-50/45 dark:bg-violet-950/20 dark:hover:bg-violet-950/35'
+                      retestReady && 'bg-violet-50/25 hover:bg-violet-50/45 dark:bg-violet-950/20 dark:hover:bg-violet-950/35',
+                      isDeleting && 'opacity-50 pointer-events-none'
                     )}
                   >
                     {/* ID & Timestamp */}
@@ -497,9 +506,17 @@ export function BugTable({
                       )}
                     >
                       <div className="flex flex-col gap-1">
-                        <span className="inline-flex w-fit items-center rounded-md bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold text-white dark:bg-slate-800 dark:text-slate-100">
-                          {bug.bug_code}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="inline-flex w-fit items-center rounded-md bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold text-white dark:bg-slate-800 dark:text-slate-100">
+                            {bug.bug_code}
+                          </span>
+                          {isSaving && (
+                            <Loader2
+                              className="h-3.5 w-3.5 animate-spin text-indigo-500 shrink-0"
+                              aria-label="Menyimpan"
+                            />
+                          )}
+                        </div>
                         <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
                           {formatTimestamp(bug.created_at)}
                         </span>
@@ -555,6 +572,7 @@ export function BugTable({
                         options={PRIORITIES}
                         styles={PRIORITY_BADGE_STYLES}
                         disabled={isDev}
+                        loading={isSaving}
                         onChange={(next: Priority) =>
                           onInlineUpdate(bug.id, { priority: next })
                         }
@@ -568,6 +586,7 @@ export function BugTable({
                         value={bug.dev_status}
                         options={DEV_STATUSES}
                         styles={DEV_STATUS_BADGE_STYLES}
+                        loading={isSaving}
                         onChange={(next: DevStatus) =>
                           onInlineUpdate(bug.id, { dev_status: next })
                         }
@@ -595,6 +614,7 @@ export function BugTable({
                         options={QA_STATUSES}
                         styles={QA_STATUS_BADGE_STYLES}
                         disabled={isDev}
+                        loading={isSaving}
                         onChange={(next: QaStatus) =>
                           onInlineUpdate(bug.id, { qa_status: next })
                         }
@@ -632,12 +652,17 @@ export function BugTable({
                           {onDeleteBug && (
                             <button
                               type="button"
+                              disabled={isDeleting}
                               onClick={() => onDeleteBug(bug)}
-                              className="inline-flex items-center rounded-md border border-slate-200 bg-white p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-rose-800 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                              className="inline-flex items-center rounded-md border border-slate-200 bg-white p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-rose-800 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
                               title={`Hapus report ${bug.bug_code}`}
                               aria-label={`Hapus report ${bug.bug_code}`}
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              {isDeleting ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-500" />
+                              ) : (
+                                <Trash2 className="h-3.5 w-3.5" />
+                              )}
                             </button>
                           )}
                         </div>
@@ -656,15 +681,19 @@ export function BugTable({
         {bugs.map((bug) => {
           const retestReady = isReadyForQaRetest(bug);
           const { dev_note, qa_note } = extractBugNotes(bug);
+          const bugKey = String(bug.id);
+          const isSaving = Boolean(savingBugIds?.has(bugKey));
+          const isDeleting = Boolean(deletingBugIds?.has(bugKey));
 
           return (
             <div
-              key={String(bug.id)}
+              key={bugKey}
               className={cn(
                 'rounded-2xl border bg-white p-4 shadow-xs space-y-3 dark:bg-slate-900',
                 retestReady
                   ? 'border-violet-300 ring-1 ring-violet-200/70 dark:border-violet-700 dark:ring-violet-800/50'
-                  : 'border-slate-200 dark:border-slate-800'
+                  : 'border-slate-200 dark:border-slate-800',
+                isDeleting && 'opacity-50 pointer-events-none'
               )}
             >
               {/* Card Header */}
@@ -674,6 +703,12 @@ export function BugTable({
                     {bug.bug_code}
                   </span>
                   <PlatformBadge platform={bug.platform} />
+                  {isSaving && (
+                    <Loader2
+                      className="h-3.5 w-3.5 animate-spin text-indigo-500"
+                      aria-label="Menyimpan"
+                    />
+                  )}
                 </div>
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   {formatTimestamp(bug.created_at)}
@@ -720,6 +755,7 @@ export function BugTable({
                     options={PRIORITIES}
                     styles={PRIORITY_BADGE_STYLES}
                     disabled={isDev}
+                    loading={isSaving}
                     onChange={(next: Priority) =>
                       onInlineUpdate(bug.id, { priority: next })
                     }
@@ -734,6 +770,7 @@ export function BugTable({
                     value={bug.dev_status}
                     options={DEV_STATUSES}
                     styles={DEV_STATUS_BADGE_STYLES}
+                    loading={isSaving}
                     onChange={(next: DevStatus) =>
                       onInlineUpdate(bug.id, { dev_status: next })
                     }
@@ -749,6 +786,7 @@ export function BugTable({
                     options={QA_STATUSES}
                     styles={QA_STATUS_BADGE_STYLES}
                     disabled={isDev}
+                    loading={isSaving}
                     onChange={(next: QaStatus) =>
                       onInlineUpdate(bug.id, { qa_status: next })
                     }
@@ -800,11 +838,16 @@ export function BugTable({
                   {onDeleteBug && (
                     <button
                       type="button"
+                      disabled={isDeleting}
                       onClick={() => onDeleteBug(bug)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-800/80 dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-900/60"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-800/80 dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-900/60"
                       aria-label={`Hapus report ${bug.bug_code}`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      {isDeleting ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-500" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
                       Hapus Bug
                     </button>
                   )}
