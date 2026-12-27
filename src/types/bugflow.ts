@@ -32,6 +32,15 @@ export type ProjectCollaborationEvent =
       ts: number;
     };
 
+export interface NotificationHistoryItem {
+  id: string;
+  title: string;
+  description: string;
+  badge: string;
+  createdAt: string;
+  read: boolean;
+}
+
 export interface MediaItem {
   id: string;
   url: string;

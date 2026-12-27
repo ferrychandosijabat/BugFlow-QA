@@ -36,6 +36,7 @@ import {
   type CreateBugInput,
   type DevAllowedPatch,
   type DevStatus,
+  type NotificationHistoryItem,
   type Platform,
   type Priority,
   type Project,
@@ -67,6 +68,7 @@ import { MediaLightboxModal } from '@/components/MediaLightboxModal';
 import { PinGate } from '@/components/PinGate';
 import { SetupGuideModal } from '@/components/SetupGuideModal';
 import { ConfirmDeleteModal } from '@/components/ConfirmDeleteModal';
+import { NotificationHistoryButton } from '@/components/NotificationHistoryButton';
 
 interface ProjectTrackerViewProps {
   mode: UserRole;
@@ -109,6 +111,45 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
   const [devNotified, setDevNotified] = useState(false);
   const [savingBugIds, setSavingBugIds] = useState<Set<string>>(() => new Set());
   const [deletingBugIds, setDeletingBugIds] = useState<Set<string>>(() => new Set());
+  const [notifications, setNotifications] = useState<NotificationHistoryItem[]>([]);
+
+  const notifStorageKey = project?.id
+    ? `bugflow_notif_history_v1_${project.id}_${mode}`
+    : null;
+
+  useEffect(() => {
+    if (!notifStorageKey) return;
+    try {
+      const raw = window.localStorage.getItem(notifStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as NotificationHistoryItem[];
+        if (Array.isArray(parsed)) {
+          setNotifications(parsed);
+          return;
+        }
+      }
+    } catch {
+      // Ignore malformed stored notifications
+    }
+    setNotifications([]);
+  }, [notifStorageKey]);
+
+  const persistNotifications = useCallback(
+    (updater: (prev: NotificationHistoryItem[]) => NotificationHistoryItem[]) => {
+      setNotifications((prev) => {
+        const next = updater(prev).slice(0, 50);
+        if (notifStorageKey) {
+          try {
+            window.localStorage.setItem(notifStorageKey, JSON.stringify(next));
+          } catch {
+            // Ignore storage quota errors
+          }
+        }
+        return next;
+      });
+    },
+    [notifStorageKey]
+  );
 
   const bugsRef = useRef<Bug[]>([]);
   bugsRef.current = bugs;
@@ -122,8 +163,19 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
       if (now - last < 3000) return;
       recentAlertKeysRef.current.set(dedupeKey, now);
       toast.notify(title, description, { badge, durationMs: 6500 });
+      persistNotifications((prev) => [
+        {
+          id: `${now}-${Math.random().toString(36).slice(2, 7)}`,
+          title,
+          description,
+          badge,
+          createdAt: new Date(now).toISOString(),
+          read: false,
+        },
+        ...prev,
+      ]);
     },
-    [toast]
+    [toast, persistNotifications]
   );
 
   const fetchBugs = useCallback(
@@ -677,6 +729,17 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
             >
               <RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin text-indigo-600 dark:text-indigo-400')} />
             </button>
+
+            <NotificationHistoryButton
+              items={notifications}
+              onMarkAllRead={() =>
+                persistNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+              }
+              onRemoveItem={(id) =>
+                persistNotifications((prev) => prev.filter((n) => n.id !== id))
+              }
+              onClearAll={() => persistNotifications(() => [])}
+            />
 
             <ThemeToggle />
 
