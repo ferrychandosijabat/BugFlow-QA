@@ -530,7 +530,7 @@ export function BugTable({
                       <div className="space-y-2.5 text-xs leading-relaxed">
                         <div className="min-w-0">
                           <div className="mb-1">
-                            <span className="inline-block rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
+                            <span className="inline-block rounded border border-rose-200/80 bg-rose-100/80 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-800 dark:border-rose-400/40 dark:bg-rose-500/20 dark:text-rose-200">
                               Actual
                             </span>
                           </div>
@@ -714,8 +714,8 @@ export function BugTable({
 
               {/* Actual & Expected (Separate lines) */}
               <div className="space-y-2 text-xs leading-relaxed">
-                <div className="rounded-xl bg-rose-50/70 border border-rose-100 p-2.5 dark:bg-rose-950/30 dark:border-rose-900/50">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300 mb-1">
+                <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-2.5 dark:bg-rose-500/15 dark:border-rose-400/35">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-rose-800 dark:text-rose-200 mb-1">
                     Actual
                   </div>
                   <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-800 dark:text-slate-200">
