@@ -4,6 +4,7 @@ import type {
   DevAllowedPatch,
   MediaItem,
   Project,
+  ProjectCollaborationEvent,
 } from '@/types/bugflow';
 import { extractBugNotes, generateShareToken, getNextBugCode } from '@/lib/utils';
 
@@ -103,14 +104,35 @@ function notifyTabs(projectId: string): void {
   }
 }
 
-export function subscribeLocalRealtime(projectId: string, onChange: () => void): () => void {
+export function notifyLocalCollabEvent(
+  projectId: string,
+  collabEvent: ProjectCollaborationEvent
+): void {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
+  try {
+    const channel = new BroadcastChannel(REALTIME_CHANNEL);
+    channel.postMessage({ type: 'COLLAB_EVENT', projectId, event: collabEvent });
+    channel.close();
+  } catch {
+    // Ignore broadcast failures in restricted contexts
+  }
+}
+
+export function subscribeLocalRealtime(
+  projectId: string,
+  onChange: () => void,
+  onCollabEvent?: (event: ProjectCollaborationEvent) => void
+): () => void {
   if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
     return () => {};
   }
   const channel = new BroadcastChannel(REALTIME_CHANNEL);
   channel.onmessage = (event) => {
-    if (event.data?.type === 'BUG_CHANGED' && event.data?.projectId === projectId) {
+    if (event.data?.projectId !== projectId) return;
+    if (event.data?.type === 'BUG_CHANGED') {
       onChange();
+    } else if (event.data?.type === 'COLLAB_EVENT' && event.data?.event && onCollabEvent) {
+      onCollabEvent(event.data.event as ProjectCollaborationEvent);
     }
   };
   return () => channel.close();
@@ -606,7 +628,17 @@ export async function localDevUpdateBug(
     allowedPatch.note = patch.note;
   }
 
-  return localUpdateBug(bugId, allowedPatch);
+  const updated = await localUpdateBug(bugId, allowedPatch);
+  if (patch.dev_status !== undefined && patch.dev_status !== existing.dev_status) {
+    notifyLocalCollabEvent(projectId, {
+      type: 'dev_status_changed',
+      bugId: updated.id,
+      bugCode: updated.bug_code,
+      devStatus: updated.dev_status,
+      ts: Date.now(),
+    });
+  }
+  return updated;
 }
 
 export async function localDeleteBug(bugId: number | string): Promise<void> {

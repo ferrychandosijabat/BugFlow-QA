@@ -4,6 +4,7 @@ import type {
   DevAllowedPatch,
   MediaItem,
   Project,
+  ProjectCollaborationEvent,
 } from '@/types/bugflow';
 import {
   localCreateBug,
@@ -17,6 +18,7 @@ import {
   localListProjects,
   localStoreMedia,
   localUpdateBug,
+  notifyLocalCollabEvent,
   subscribeLocalRealtime,
 } from '@/lib/local-db';
 import { compressImageFile, detectMediaType } from '@/lib/media';
@@ -34,19 +36,42 @@ async function parseApiJson<T>(res: Response): Promise<T> {
   return json;
 }
 
-async function notifySupabaseBroadcast(projectId: string): Promise<void> {
+async function notifySupabaseBroadcast(
+  projectId: string,
+  event = 'bug_mutated',
+  payload: Record<string, unknown> = {}
+): Promise<void> {
   const supabase = getSupabaseClient();
   if (!supabase) return;
   try {
     const channel = supabase.channel(`bugs-project-${projectId}`);
     await channel.send({
       type: 'broadcast',
-      event: 'bug_mutated',
-      payload: { projectId, ts: Date.now() },
+      event,
+      payload: { projectId, ts: Date.now(), ...payload },
     });
   } catch {
     // Non-fatal if Realtime broadcast isn't subscribed yet
   }
+}
+
+export async function notifyDevProjectReady(
+  projectId: string,
+  payload: { projectName: string; pendingCount: number }
+): Promise<void> {
+  const eventPayload: ProjectCollaborationEvent = {
+    type: 'qa_ready_notify',
+    projectName: payload.projectName,
+    pendingCount: payload.pendingCount,
+    ts: Date.now(),
+  };
+
+  if (!isSupabaseConfigured()) {
+    notifyLocalCollabEvent(projectId, eventPayload);
+    return;
+  }
+
+  await notifySupabaseBroadcast(projectId, 'qa_ready_notify', eventPayload);
 }
 
 export async function listProjects(): Promise<Project[]> {
@@ -164,6 +189,14 @@ export async function devUpdateBug(
   });
   const data = await parseApiJson<{ bug: Bug }>(res);
   void notifySupabaseBroadcast(data.bug.project_id);
+  if (allowedPatch.dev_status !== undefined) {
+    void notifySupabaseBroadcast(data.bug.project_id, 'dev_status_changed', {
+      type: 'dev_status_changed',
+      bugId: data.bug.id,
+      bugCode: data.bug.bug_code,
+      devStatus: data.bug.dev_status,
+    });
+  }
   return data.bug;
 }
 
@@ -259,11 +292,12 @@ export async function uploadMedia(projectId: string, rawFile: File): Promise<Med
 
 export function subscribeToProjectBugs(
   projectId: string,
-  onChange: () => void
+  onChange: () => void,
+  onCollabEvent?: (event: ProjectCollaborationEvent) => void
 ): () => void {
   const supabase = getSupabaseClient();
   if (!supabase) {
-    return subscribeLocalRealtime(projectId, onChange);
+    return subscribeLocalRealtime(projectId, onChange, onCollabEvent);
   }
 
   const channel = supabase
@@ -282,6 +316,16 @@ export function subscribeToProjectBugs(
     )
     .on('broadcast', { event: 'bug_mutated' }, () => {
       onChange();
+    })
+    .on('broadcast', { event: 'dev_status_changed' }, (msg) => {
+      if (onCollabEvent && msg.payload) {
+        onCollabEvent(msg.payload as ProjectCollaborationEvent);
+      }
+    })
+    .on('broadcast', { event: 'qa_ready_notify' }, (msg) => {
+      if (onCollabEvent && msg.payload) {
+        onCollabEvent(msg.payload as ProjectCollaborationEvent);
+      }
     })
     .subscribe();
 

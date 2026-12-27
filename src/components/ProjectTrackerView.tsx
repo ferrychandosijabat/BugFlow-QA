@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
+  BellRing,
   Bug as BugIcon,
   Check,
   CheckCircle2,
@@ -38,6 +39,7 @@ import {
   type Platform,
   type Priority,
   type Project,
+  type ProjectCollaborationEvent,
   type QaStatus,
   type QuickFilter,
   type UserRole,
@@ -50,6 +52,7 @@ import {
   getProjectByDevToken,
   getProjectByToken,
   listBugs,
+  notifyDevProjectReady,
   subscribeToProjectBugs,
   updateBug,
   verifyDevProjectPin,
@@ -102,14 +105,56 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
   const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
   const [deletingProjectLoading, setDeletingProjectLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [notifyingDev, setNotifyingDev] = useState(false);
+  const [devNotified, setDevNotified] = useState(false);
   const [savingBugIds, setSavingBugIds] = useState<Set<string>>(() => new Set());
   const [deletingBugIds, setDeletingBugIds] = useState<Set<string>>(() => new Set());
+
+  const bugsRef = useRef<Bug[]>([]);
+  bugsRef.current = bugs;
+  const selfMutatedIdsRef = useRef<Map<string, number>>(new Map());
+  const recentAlertKeysRef = useRef<Map<string, number>>(new Map());
+
+  const pushDedupedNotify = useCallback(
+    (dedupeKey: string, title: string, description: string, badge: string) => {
+      const now = Date.now();
+      const last = recentAlertKeysRef.current.get(dedupeKey) ?? 0;
+      if (now - last < 3000) return;
+      recentAlertKeysRef.current.set(dedupeKey, now);
+      toast.notify(title, description, { badge, durationMs: 6500 });
+    },
+    [toast]
+  );
 
   const fetchBugs = useCallback(
     async (projectId: string, showSpinner = false) => {
       if (showSpinner) setRefreshing(true);
       try {
+        const previousById = new Map(bugsRef.current.map((b) => [String(b.id), b]));
         const data = await listBugs(projectId);
+
+        // In QA mode, detect any external dev_status change (e.g. from Dev Link)
+        if (!isDev && previousById.size > 0) {
+          const now = Date.now();
+          for (const nextBug of data) {
+            const key = String(nextBug.id);
+            const prevBug = previousById.get(key);
+            const selfMutatedAt = selfMutatedIdsRef.current.get(key) ?? 0;
+            if (
+              prevBug &&
+              prevBug.dev_status !== nextBug.dev_status &&
+              now - selfMutatedAt > 4000
+            ) {
+              pushDedupedNotify(
+                `dev-status:${key}:${nextBug.dev_status}`,
+                `${nextBug.bug_code} • Dev Status diubah`,
+                `Status diubah menjadi "${nextBug.dev_status}" dari Dev Link.`,
+                'Dev Update'
+              );
+            }
+          }
+        }
+
         setBugs(data);
       } catch (err) {
         toast.error(
@@ -120,7 +165,7 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
         if (showSpinner) setRefreshing(false);
       }
     },
-    [toast]
+    [isDev, pushDedupedNotify, toast]
   );
 
   useEffect(() => {
@@ -175,11 +220,35 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
 
   useEffect(() => {
     if (!project?.id) return;
-    const unsubscribe = subscribeToProjectBugs(project.id, () => {
-      void fetchBugs(project.id);
-    });
+    const unsubscribe = subscribeToProjectBugs(
+      project.id,
+      () => {
+        void fetchBugs(project.id);
+      },
+      (collabEvent: ProjectCollaborationEvent) => {
+        if (collabEvent.type === 'dev_status_changed' && !isDev) {
+          pushDedupedNotify(
+            `dev-status:${collabEvent.bugId}:${collabEvent.devStatus}`,
+            `${collabEvent.bugCode} • Dev Status diubah`,
+            `Status diubah menjadi "${collabEvent.devStatus}" dari Dev Link.`,
+            'Dev Update'
+          );
+        } else if (collabEvent.type === 'qa_ready_notify' && isDev) {
+          const countText =
+            collabEvent.pendingCount > 0
+              ? `${collabEvent.pendingCount} bug siap dikerjakan.`
+              : 'Laporan bug siap untuk dicek.';
+          pushDedupedNotify(
+            `qa-ready:${collabEvent.ts}`,
+            `Laporan bug siap dikerjakan!`,
+            `QA menandai "${collabEvent.projectName}": ${countText}`,
+            'QA Ready'
+          );
+        }
+      }
+    );
     return unsubscribe;
-  }, [project?.id, fetchBugs]);
+  }, [project?.id, isDev, fetchBugs, pushDedupedNotify]);
 
   useEffect(() => {
     if (isDev || !project || !pinUnlocked) return;
@@ -356,6 +425,7 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
     const previous = bugs.find((b) => b.id === bugId);
     if (!previous) return;
     const bugKey = String(bugId);
+    selfMutatedIdsRef.current.set(bugKey, Date.now());
 
     const markSaving = (active: boolean) => {
       setSavingBugIds((prev) => {
@@ -454,6 +524,32 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
         next.delete(bugKey);
         return next;
       });
+    }
+  };
+
+  const handleNotifyDev = async () => {
+    if (!project || isDev) return;
+    setNotifyingDev(true);
+    try {
+      await notifyDevProjectReady(project.id, {
+        projectName: project.name,
+        pendingCount: counts.needDevFix,
+      });
+      setDevNotified(true);
+      toast.success(
+        'Notifikasi terkirim ke Dev Link',
+        counts.needDevFix > 0
+          ? `${counts.needDevFix} bug ditandai siap dikerjakan.`
+          : 'Developer mendapat penanda bahwa bug report siap dicek.'
+      );
+      setTimeout(() => setDevNotified(false), 2500);
+    } catch (err) {
+      toast.error(
+        'Gagal mengirim notifikasi',
+        err instanceof Error ? err.message : 'Coba lagi.'
+      );
+    } finally {
+      setNotifyingDev(false);
     }
   };
 
@@ -606,6 +702,27 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
                 </button>
               </>
             )}
+            {!isDev && (
+              <button
+                type="button"
+                disabled={notifyingDev}
+                onClick={() => void handleNotifyDev()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-900/50 transition-colors"
+                title="Beri tahu Developer bahwa bug report sudah siap dikerjakan"
+              >
+                {notifyingDev ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : devNotified ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <BellRing className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden sm:inline">
+                  {notifyingDev ? 'Mengirim...' : devNotified ? 'Terkirim' : 'Notify Dev'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleCopyDevLink}

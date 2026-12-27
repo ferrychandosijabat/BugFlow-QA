@@ -1,22 +1,29 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
-import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { AlertCircle, BellRing, CheckCircle2, Info, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-type ToastVariant = 'success' | 'error' | 'info';
+type ToastVariant = 'success' | 'error' | 'info' | 'notify';
+
+interface NotifyOptions {
+  durationMs?: number;
+  badge?: string;
+}
 
 interface ToastItem {
   id: string;
   title: string;
   description?: string;
   variant: ToastVariant;
+  badge?: string;
 }
 
 interface ToastContextValue {
   success: (title: string, description?: string) => void;
   error: (title: string, description?: string) => void;
   info: (title: string, description?: string) => void;
+  notify: (title: string, description?: string, options?: NotifyOptions) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -29,12 +36,35 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const push = useCallback(
-    (variant: ToastVariant, title: string, description?: string) => {
+    (
+      variant: ToastVariant,
+      title: string,
+      description?: string,
+      options?: NotifyOptions
+    ) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, title, description, variant }]);
+      const durationMs = options?.durationMs ?? (variant === 'notify' ? 6500 : 3600);
+      setToasts((prev) => [
+        ...prev.slice(-3),
+        { id, title, description, variant, badge: options?.badge },
+      ]);
       setTimeout(() => {
         dismiss(id);
-      }, 3600);
+      }, durationMs);
+
+      if (
+        variant === 'notify' &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        window.Notification.permission === 'granted' &&
+        document.hidden
+      ) {
+        try {
+          new window.Notification(title, { body: description });
+        } catch {
+          // Ignore browser Notification restrictions
+        }
+      }
     },
     [dismiss]
   );
@@ -44,6 +74,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       success: (title, description) => push('success', title, description),
       error: (title, description) => push('error', title, description),
       info: (title, description) => push('info', title, description),
+      notify: (title, description, options) => push('notify', title, description, options),
     }),
     [push]
   );
@@ -53,16 +84,18 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="fixed bottom-4 right-4 z-[90] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"
+        className="fixed bottom-4 right-4 z-[90] flex flex-col gap-2.5 max-w-sm w-[calc(100%-2rem)] pointer-events-none"
       >
         {toasts.map((t) => (
           <div
             key={t.id}
             className={cn(
-              'pointer-events-auto flex items-start gap-2.5 rounded-xl border px-3.5 py-3 shadow-lg backdrop-blur bg-white/95 dark:bg-slate-900/95 animate-fade-in',
+              'pointer-events-auto flex items-start gap-2.5 rounded-xl border px-3.5 py-3 shadow-xl backdrop-blur bg-white/95 dark:bg-slate-900/95 animate-slide-in-right',
               t.variant === 'success' && 'border-emerald-200 dark:border-emerald-800/70',
               t.variant === 'error' && 'border-rose-200 dark:border-rose-800/70',
-              t.variant === 'info' && 'border-indigo-200 dark:border-indigo-800/70'
+              t.variant === 'info' && 'border-indigo-200 dark:border-indigo-800/70',
+              t.variant === 'notify' &&
+                'border-l-4 border-l-indigo-600 border-indigo-200 shadow-2xl dark:border-indigo-800 dark:border-l-indigo-400'
             )}
           >
             {t.variant === 'success' && (
@@ -74,8 +107,20 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             {t.variant === 'info' && (
               <Info className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
             )}
+            {t.variant === 'notify' && (
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-300 mt-0.5">
+                <BellRing className="h-4 w-4" />
+              </div>
+            )}
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-semibold text-slate-900 dark:text-white">{t.title}</p>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {t.badge && (
+                  <span className="inline-flex items-center rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                    {t.badge}
+                  </span>
+                )}
+                <p className="text-xs font-semibold text-slate-900 dark:text-white">{t.title}</p>
+              </div>
               {t.description && (
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
                   {t.description}

@@ -17,6 +17,21 @@ export type UserRole = 'qa' | 'dev';
 
 export type DevAllowedPatch = Partial<Pick<Bug, 'dev_status' | 'dev_note' | 'note'>>;
 
+export type ProjectCollaborationEvent =
+  | {
+      type: 'dev_status_changed';
+      bugId: string | number;
+      bugCode: string;
+      devStatus: DevStatus;
+      ts: number;
+    }
+  | {
+      type: 'qa_ready_notify';
+      projectName: string;
+      pendingCount: number;
+      ts: number;
+    };
+
 export interface MediaItem {
   id: string;
   url: string;
