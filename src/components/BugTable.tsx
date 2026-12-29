@@ -5,7 +5,6 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  ExternalLink,
   Figma,
   Film,
   Globe,
@@ -14,8 +13,10 @@ import {
   MessageSquare,
   Pencil,
   Play,
+  Plus,
   Smartphone,
   TabletSmartphone,
+  Ticket,
   Trash2,
 } from 'lucide-react';
 import {
@@ -33,7 +34,13 @@ import {
   type QaStatus,
   type UserRole,
 } from '@/types/bugflow';
-import { cn, extractBugNotes, formatTimestamp, isFigmaUrl } from '@/lib/utils';
+import {
+  cn,
+  extractBugNotes,
+  extractBugReferences,
+  formatTimestamp,
+  serializeBugReferences,
+} from '@/lib/utils';
 import { StatusSelectBadge } from '@/components/StatusSelectBadge';
 
 interface BugTableProps {
@@ -49,7 +56,10 @@ interface BugTableProps {
   onInlineUpdate: (
     bugId: number | string,
     patch: Partial<
-      Pick<Bug, 'priority' | 'dev_status' | 'qa_status' | 'dev_note' | 'qa_note' | 'note'>
+      Pick<
+        Bug,
+        'priority' | 'dev_status' | 'qa_status' | 'dev_note' | 'qa_note' | 'note' | 'reference_url'
+      >
     >
   ) => void;
 }
@@ -74,7 +84,7 @@ const DEFAULT_COL_WIDTHS: Record<ColumnKey, number> = {
   platform: 136,
   result: 350,
   media: 184,
-  ref: 84,
+  ref: 116,
   priority: 124,
   dev_status: 148,
   dev_note: 200,
@@ -88,7 +98,7 @@ const MIN_COL_WIDTHS: Record<ColumnKey, number> = {
   platform: 108,
   result: 200,
   media: 112,
-  ref: 72,
+  ref: 88,
   priority: 108,
   dev_status: 128,
   dev_note: 150,
@@ -129,27 +139,134 @@ function PlatformBadge({ platform }: { platform: Platform }) {
   );
 }
 
-function ReferenceButton({ url }: { url: string | null }) {
-  if (!url) {
-    return <span className="text-xs text-slate-400 dark:text-slate-500">—</span>;
+function ReferenceLinks({
+  bug,
+  editable,
+  isEditing,
+  ticketDraft,
+  figmaDraft,
+  onTicketDraftChange,
+  onFigmaDraftChange,
+  onStartEdit,
+  onSave,
+  onCancel,
+}: {
+  bug: Bug;
+  editable: boolean;
+  isEditing: boolean;
+  ticketDraft: string;
+  figmaDraft: string;
+  onTicketDraftChange: (v: string) => void;
+  onFigmaDraftChange: (v: string) => void;
+  onStartEdit: () => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  const { ticket_url, figma_url } = extractBugReferences(bug);
+
+  if (isEditing && editable) {
+    return (
+      <div className="space-y-1.5 min-w-[150px]">
+        <input
+          type="url"
+          autoFocus
+          value={ticketDraft}
+          onChange={(e) => onTicketDraftChange(e.target.value)}
+          placeholder="URL Ticket Task..."
+          aria-label="URL Ticket Task"
+          className="w-full rounded-lg border border-indigo-300 bg-white px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-700 dark:bg-slate-800 dark:text-slate-100"
+        />
+        <input
+          type="url"
+          value={figmaDraft}
+          onChange={(e) => onFigmaDraftChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              onSave();
+            } else if (e.key === 'Escape') {
+              onCancel();
+            }
+          }}
+          placeholder="URL Figma..."
+          aria-label="URL Figma"
+          className="w-full rounded-lg border border-indigo-300 bg-white px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-700 dark:bg-slate-800 dark:text-slate-100"
+        />
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onSave}
+            className="rounded-lg bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-indigo-700 transition-colors"
+          >
+            Simpan
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 transition-colors"
+          >
+            Batal
+          </button>
+        </div>
+      </div>
+    );
   }
-  const figma = isFigmaUrl(url);
+
+  if (!ticket_url && !figma_url) {
+    if (!editable) {
+      return <span className="text-xs text-slate-400 dark:text-slate-500">—</span>;
+    }
+    return (
+      <button
+        type="button"
+        onClick={onStartEdit}
+        className="inline-flex items-center gap-1 rounded-lg border border-dashed border-slate-300 px-2 py-1 text-[11px] font-medium text-slate-500 hover:border-indigo-400 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-400 dark:hover:border-indigo-500 dark:hover:text-indigo-400 transition-colors whitespace-nowrap"
+        title="Tambah link Ticket atau Figma"
+      >
+        <Plus className="h-3 w-3" />
+        <span>Link</span>
+      </button>
+    );
+  }
+
   return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={cn(
-        'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap',
-        figma
-          ? 'border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 dark:border-purple-800/70 dark:bg-purple-950/50 dark:text-purple-300 dark:hover:bg-purple-900/50'
-          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+    <div className="flex flex-wrap items-center gap-1.5">
+      {ticket_url && (
+        <a
+          href={ticket_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-100 dark:border-sky-800/70 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-900/50 transition-colors whitespace-nowrap"
+          title={ticket_url}
+        >
+          <Ticket className="h-3.5 w-3.5" />
+          <span>Ticket</span>
+        </a>
       )}
-      title={url}
-    >
-      {figma ? <Figma className="h-3.5 w-3.5" /> : <ExternalLink className="h-3.5 w-3.5" />}
-      <span>{figma ? 'Figma' : 'Link'}</span>
-    </a>
+      {figma_url && (
+        <a
+          href={figma_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 px-2 py-1 text-xs font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-800/70 dark:bg-purple-950/50 dark:text-purple-300 dark:hover:bg-purple-900/50 transition-colors whitespace-nowrap"
+          title={figma_url}
+        >
+          <Figma className="h-3.5 w-3.5" />
+          <span>Figma</span>
+        </a>
+      )}
+      {editable && (
+        <button
+          type="button"
+          onClick={onStartEdit}
+          className="inline-flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors"
+          title="Edit link Ticket & Figma"
+          aria-label="Edit link Ticket & Figma"
+        >
+          <Pencil className="h-3 w-3" />
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -223,6 +340,9 @@ export function BugTable({
 }: BugTableProps) {
   const [editingNoteKey, setEditingNoteKey] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
+  const [editingRefBugId, setEditingRefBugId] = useState<number | string | null>(null);
+  const [ticketDraft, setTicketDraft] = useState('');
+  const [figmaDraft, setFigmaDraft] = useState('');
   const [colWidths, setColWidths] = useState<Record<ColumnKey, number>>(DEFAULT_COL_WIDTHS);
   const widthsRef = useRef(colWidths);
   widthsRef.current = colWidths;
@@ -314,6 +434,20 @@ export function BugTable({
     const trimmed = noteDraft.trim() || null;
     onInlineUpdate(bugId, { [field]: trimmed });
     setEditingNoteKey(null);
+  };
+
+  const startEditRefs = (bug: Bug) => {
+    const refs = extractBugReferences(bug);
+    setEditingRefBugId(bug.id);
+    setTicketDraft(refs.ticket_url ?? '');
+    setFigmaDraft(refs.figma_url ?? '');
+  };
+
+  const saveRefs = (bugId: number | string) => {
+    onInlineUpdate(bugId, {
+      reference_url: serializeBugReferences(ticketDraft, figmaDraft),
+    });
+    setEditingRefBugId(null);
   };
 
   const renderNoteEditor = (
@@ -558,7 +692,18 @@ export function BugTable({
 
                     {/* Reference */}
                     <td className="py-3.5 px-3">
-                      <ReferenceButton url={bug.reference_url} />
+                      <ReferenceLinks
+                        bug={bug}
+                        editable={!isDev}
+                        isEditing={editingRefBugId === bug.id}
+                        ticketDraft={ticketDraft}
+                        figmaDraft={figmaDraft}
+                        onTicketDraftChange={setTicketDraft}
+                        onFigmaDraftChange={setFigmaDraft}
+                        onStartEdit={() => startEditRefs(bug)}
+                        onSave={() => saveRefs(bug.id)}
+                        onCancel={() => setEditingRefBugId(null)}
+                      />
                     </td>
 
                     {/* Priority */}
@@ -733,10 +878,21 @@ export function BugTable({
               </div>
 
               {/* Media & Reference */}
-              {(bug.documentation.length > 0 || bug.reference_url) && (
+              {(bug.documentation.length > 0 || bug.reference_url || !isDev) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                   <DocumentationStrip bug={bug} onOpenMedia={onOpenMedia} />
-                  {bug.reference_url && <ReferenceButton url={bug.reference_url} />}
+                  <ReferenceLinks
+                    bug={bug}
+                    editable={!isDev}
+                    isEditing={editingRefBugId === bug.id}
+                    ticketDraft={ticketDraft}
+                    figmaDraft={figmaDraft}
+                    onTicketDraftChange={setTicketDraft}
+                    onFigmaDraftChange={setFigmaDraft}
+                    onStartEdit={() => startEditRefs(bug)}
+                    onSave={() => saveRefs(bug.id)}
+                    onCancel={() => setEditingRefBugId(null)}
+                  />
                 </div>
               )}
 

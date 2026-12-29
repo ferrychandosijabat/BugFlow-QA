@@ -71,6 +71,8 @@ export interface Bug {
   expected_result: string;
   documentation: MediaItem[];
   reference_url: string | null;
+  ticket_url?: string | null;
+  figma_url?: string | null;
   dev_status: DevStatus;
   priority: Priority;
   qa_status: QaStatus;
@@ -87,6 +89,8 @@ export interface CreateBugInput {
   expected_result: string;
   documentation: MediaItem[];
   reference_url: string | null;
+  ticket_url?: string | null;
+  figma_url?: string | null;
   dev_status: DevStatus;
   priority: Priority;
   qa_status: QaStatus;

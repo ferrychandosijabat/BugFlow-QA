@@ -542,7 +542,10 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
   const handleInlineUpdate = async (
     bugId: number | string,
     patch: Partial<
-      Pick<Bug, 'priority' | 'dev_status' | 'qa_status' | 'dev_note' | 'qa_note' | 'note'>
+      Pick<
+        Bug,
+        'priority' | 'dev_status' | 'qa_status' | 'dev_note' | 'qa_note' | 'note' | 'reference_url'
+      >
     >
   ) => {
     if (!project) return;
