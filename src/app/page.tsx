@@ -351,7 +351,7 @@ export default function HomePage() {
                             title={project.ticket_url}
                           >
                             <Ticket className="h-3 w-3" />
-                            Ticket
+                            ClickUp
                             <ExternalLink className="h-2.5 w-2.5 opacity-70" />
                           </a>
                         )}
@@ -502,14 +502,14 @@ export default function HomePage() {
                     htmlFor="project-ticket-url"
                     className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5"
                   >
-                    Link Ticket (Opsional)
+                    Link ClickUp (Opsional)
                   </label>
                   <input
                     id="project-ticket-url"
                     type="url"
                     value={newTicketUrl}
                     onChange={(e) => setNewTicketUrl(e.target.value)}
-                    placeholder="https://jira.../..."
+                    placeholder="https://app.clickup.com/t/..."
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
