@@ -90,55 +90,6 @@ export function isFigmaUrl(url: string | null | undefined): boolean {
   return /figma\.com/i.test(url);
 }
 
-export function extractBugReferences(bug: {
-  reference_url?: string | null;
-  ticket_url?: string | null;
-  figma_url?: string | null;
-}): { ticket_url: string | null; figma_url: string | null } {
-  const hasExplicitTicket = bug.ticket_url !== undefined;
-  const hasExplicitFigma = bug.figma_url !== undefined;
-
-  if (hasExplicitTicket || hasExplicitFigma) {
-    const ticket = typeof bug.ticket_url === 'string' ? bug.ticket_url.trim() || null : null;
-    const figma = typeof bug.figma_url === 'string' ? bug.figma_url.trim() || null : null;
-    if (ticket || figma) {
-      return { ticket_url: ticket, figma_url: figma };
-    }
-  }
-
-  const rawRef = typeof bug.reference_url === 'string' ? bug.reference_url.trim() : '';
-  if (!rawRef) {
-    return { ticket_url: null, figma_url: null };
-  }
-
-  if (rawRef.startsWith('{"__bugflow_refs":1')) {
-    try {
-      const parsed = JSON.parse(rawRef) as { ticket?: unknown; figma?: unknown };
-      return {
-        ticket_url: typeof parsed.ticket === 'string' ? parsed.ticket.trim() || null : null,
-        figma_url: typeof parsed.figma === 'string' ? parsed.figma.trim() || null : null,
-      };
-    } catch {
-      // Fall back to legacy single URL detection
-    }
-  }
-
-  if (isFigmaUrl(rawRef)) {
-    return { ticket_url: null, figma_url: rawRef };
-  }
-  return { ticket_url: rawRef, figma_url: null };
-}
-
-export function serializeBugReferences(
-  ticketUrl: string | null | undefined,
-  figmaUrl: string | null | undefined
-): string | null {
-  const ticket = typeof ticketUrl === 'string' ? ticketUrl.trim() || null : null;
-  const figma = typeof figmaUrl === 'string' ? figmaUrl.trim() || null : null;
-  if (!ticket && !figma) return null;
-  return JSON.stringify({ __bugflow_refs: 1, ticket, figma });
-}
-
 function escapeCsvCell(value: string | null | undefined): string {
   const str = value ?? '';
   const escaped = str.replace(/"/g, '""');
@@ -207,13 +158,11 @@ export function exportBugsToCsv(projectName: string, bugs: Bug[]): void {
     'Actual Result',
     'Expected Result',
     'Documentation URLs',
-    'Ticket URL',
-    'Figma URL',
+    'Reference URL',
   ];
 
   const rows = bugs.map((bug) => {
     const { dev_note, qa_note } = extractBugNotes(bug);
-    const { ticket_url, figma_url } = extractBugReferences(bug);
     return [
       escapeCsvCell(bug.bug_code),
       escapeCsvCell(formatTimestamp(bug.created_at)),
@@ -230,8 +179,7 @@ export function exportBugsToCsv(projectName: string, bugs: Bug[]): void {
           .map((m) => (m.url.startsWith('blob:') ? `[Local Media: ${m.name}]` : m.url))
           .join(' | ')
       ),
-      escapeCsvCell(ticket_url ?? ''),
-      escapeCsvCell(figma_url ?? ''),
+      escapeCsvCell(bug.reference_url ?? ''),
     ];
   });
 

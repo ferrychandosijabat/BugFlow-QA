@@ -2,11 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Figma,
   Film,
+  Link as LinkIcon,
   Loader2,
   Sparkles,
-  Ticket,
   Trash2,
   UploadCloud,
   X,
@@ -26,7 +25,7 @@ import {
 } from '@/types/bugflow';
 import { isSupportedMediaFile, mediaUrlToBase64 } from '@/lib/media';
 import { uploadMedia } from '@/lib/repository';
-import { cn, extractBugNotes, extractBugReferences, serializeBugReferences } from '@/lib/utils';
+import { cn, extractBugNotes } from '@/lib/utils';
 import { useToast } from '@/components/ToastProvider';
 import { getSavedGeminiKey } from '@/components/SetupGuideModal';
 
@@ -56,8 +55,7 @@ export function BugFormDrawer({
   const [qaStatus, setQaStatus] = useState<QaStatus>('Submitted');
   const [actualResult, setActualResult] = useState('');
   const [expectedResult, setExpectedResult] = useState('');
-  const [ticketUrl, setTicketUrl] = useState('');
-  const [figmaUrl, setFigmaUrl] = useState('');
+  const [referenceUrl, setReferenceUrl] = useState('');
   const [devNote, setDevNote] = useState('');
   const [qaNote, setQaNote] = useState('');
   const [documentation, setDocumentation] = useState<MediaItem[]>([]);
@@ -85,9 +83,7 @@ export function BugFormDrawer({
       setQaStatus(editingBug.qa_status);
       setActualResult(editingBug.actual_result);
       setExpectedResult(editingBug.expected_result);
-      const refs = extractBugReferences(editingBug);
-      setTicketUrl(refs.ticket_url ?? '');
-      setFigmaUrl(refs.figma_url ?? '');
+      setReferenceUrl(editingBug.reference_url ?? '');
       const notes = extractBugNotes(editingBug);
       setDevNote(notes.dev_note ?? '');
       setQaNote(notes.qa_note ?? '');
@@ -99,8 +95,7 @@ export function BugFormDrawer({
       setQaStatus('Submitted');
       setActualResult('');
       setExpectedResult('');
-      setTicketUrl('');
-      setFigmaUrl('');
+      setReferenceUrl('');
       setDevNote('');
       setQaNote('');
       setDocumentation([]);
@@ -283,7 +278,7 @@ export function BugFormDrawer({
           actual_result: actualResult.trim(),
           expected_result: expectedResult.trim(),
           documentation,
-          reference_url: serializeBugReferences(ticketUrl, figmaUrl),
+          reference_url: referenceUrl.trim() || null,
           dev_note: devNote.trim() || null,
           qa_note: qaNote.trim() || null,
           note: qaNote.trim() || devNote.trim() || null,
@@ -551,46 +546,24 @@ export function BugFormDrawer({
             />
           </div>
 
-          {/* Ticket Task & Figma Links (Opsional) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label
-                htmlFor="bug-ticket-url"
-                className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5"
-              >
-                Link Ticket Task (Opsional)
-              </label>
-              <div className="relative">
-                <Ticket className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                <input
-                  id="bug-ticket-url"
-                  type="url"
-                  value={ticketUrl}
-                  onChange={(e) => setTicketUrl(e.target.value)}
-                  placeholder="https://linear.app/... / Jira"
-                  className="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="bug-figma-url"
-                className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5"
-              >
-                Link Figma (Opsional)
-              </label>
-              <div className="relative">
-                <Figma className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                <input
-                  id="bug-figma-url"
-                  type="url"
-                  value={figmaUrl}
-                  onChange={(e) => setFigmaUrl(e.target.value)}
-                  placeholder="https://www.figma.com/design/..."
-                  className="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
-                />
-              </div>
+          {/* Reference URL */}
+          <div>
+            <label
+              htmlFor="bug-reference"
+              className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5"
+            >
+              Reference URL
+            </label>
+            <div className="relative">
+              <LinkIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <input
+                id="bug-reference"
+                type="url"
+                value={referenceUrl}
+                onChange={(e) => setReferenceUrl(e.target.value)}
+                placeholder="https://www.figma.com/design/..."
+                className="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+              />
             </div>
           </div>
 

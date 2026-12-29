@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAndDecodeDevToken } from '@/lib/dev-token';
+import { readProjectLinks } from '@/lib/project-meta';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import type { Project } from '@/types/bugflow';
 
@@ -35,6 +36,7 @@ export async function GET(
 
     const row = data as Record<string, unknown>;
     const rawPin = row.access_pin;
+    const links = await readProjectLinks(projectId);
     const project: Project = {
       id: String(row.id),
       name: String(row.name),
@@ -42,6 +44,8 @@ export async function GET(
       dev_token: devToken,
       access_pin: null,
       has_pin: typeof rawPin === 'string' && rawPin.trim().length > 0,
+      ticket_url: links.ticket_url,
+      figma_url: links.figma_url,
       created_at: String(row.created_at),
     };
 

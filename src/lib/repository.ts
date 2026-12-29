@@ -18,6 +18,7 @@ import {
   localListProjects,
   localStoreMedia,
   localUpdateBug,
+  localUpdateProjectLinks,
   notifyLocalCollabEvent,
   subscribeLocalRealtime,
 } from '@/lib/local-db';
@@ -85,11 +86,28 @@ export async function listProjects(): Promise<Project[]> {
 export async function createProject(input: {
   name: string;
   access_pin?: string | null;
+  ticket_url?: string | null;
+  figma_url?: string | null;
 }): Promise<Project> {
   if (!isSupabaseConfigured()) return localCreateProject(input);
 
   const res = await fetch('/api/projects', {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = await parseApiJson<{ project: Project }>(res);
+  return data.project;
+}
+
+export async function updateProjectLinks(
+  shareToken: string,
+  input: { ticket_url?: string | null; figma_url?: string | null }
+): Promise<Project> {
+  if (!isSupabaseConfigured()) return localUpdateProjectLinks(shareToken, input);
+
+  const res = await fetch(`/api/projects/${encodeURIComponent(shareToken)}`, {
+    method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });

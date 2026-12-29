@@ -8,11 +8,14 @@ import {
   Bug as BugIcon,
   Clock,
   Copy,
+  ExternalLink,
+  Figma,
   FolderPlus,
   Loader2,
   Lock,
   Palette,
   RefreshCw,
+  Ticket,
   Trash2,
 } from 'lucide-react';
 import { PROJECT_CARD_COLORS, type Project } from '@/types/bugflow';
@@ -44,6 +47,8 @@ export default function HomePage() {
 
   const [newName, setNewName] = useState('');
   const [newPin, setNewPin] = useState('');
+  const [newTicketUrl, setNewTicketUrl] = useState('');
+  const [newFigmaUrl, setNewFigmaUrl] = useState('');
   const [newColor, setNewColor] = useState<string>('default');
   const [creating, setCreating] = useState(false);
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
@@ -119,6 +124,8 @@ export default function HomePage() {
       const created = await createProject({
         name: newName,
         access_pin: newPin.trim() || null,
+        ticket_url: newTicketUrl.trim() || null,
+        figma_url: newFigmaUrl.trim() || null,
       });
       setProjects((prev) => [created, ...prev]);
       setInProgressCounts((prev) => ({ ...prev, [created.id]: 0 }));
@@ -127,6 +134,8 @@ export default function HomePage() {
       }
       setNewName('');
       setNewPin('');
+      setNewTicketUrl('');
+      setNewFigmaUrl('');
       setNewColor('default');
       setCreateOpen(false);
       toast.success('Proyek dibuat', created.name);
@@ -328,6 +337,40 @@ export default function HomePage() {
                       </span>
                     </div>
 
+                    {(project.ticket_url || project.figma_url) && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-3 flex flex-wrap items-center gap-1.5"
+                      >
+                        {project.ticket_url && (
+                          <a
+                            href={project.ticket_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50/80 px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 dark:border-sky-800/70 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-900/50 transition-colors"
+                            title={project.ticket_url}
+                          >
+                            <Ticket className="h-3 w-3" />
+                            Ticket
+                            <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                          </a>
+                        )}
+                        {project.figma_url && (
+                          <a
+                            href={project.figma_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50/80 px-2 py-1 text-[11px] font-semibold text-violet-700 hover:bg-violet-100 dark:border-violet-800/70 dark:bg-violet-950/50 dark:text-violet-300 dark:hover:bg-violet-900/50 transition-colors"
+                            title={project.figma_url}
+                          >
+                            <Figma className="h-3 w-3" />
+                            Figma
+                            <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                          </a>
+                        )}
+                      </div>
+                    )}
+
                     {isPickerOpen && (
                       <div
                         onClick={(e) => e.stopPropagation()}
@@ -451,6 +494,41 @@ export default function HomePage() {
                   placeholder="Kosongkan jika tanpa PIN"
                   className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="project-ticket-url"
+                    className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5"
+                  >
+                    Link Ticket (Opsional)
+                  </label>
+                  <input
+                    id="project-ticket-url"
+                    type="url"
+                    value={newTicketUrl}
+                    onChange={(e) => setNewTicketUrl(e.target.value)}
+                    placeholder="https://jira.../..."
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="project-figma-url"
+                    className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5"
+                  >
+                    Link Figma (Opsional)
+                  </label>
+                  <input
+                    id="project-figma-url"
+                    type="url"
+                    value={newFigmaUrl}
+                    onChange={(e) => setNewFigmaUrl(e.target.value)}
+                    placeholder="https://figma.com/..."
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
               </div>
 
               <div>

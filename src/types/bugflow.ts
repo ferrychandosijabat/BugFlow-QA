@@ -59,6 +59,8 @@ export interface Project {
   dev_token?: string;
   access_pin: string | null;
   has_pin?: boolean;
+  ticket_url?: string | null;
+  figma_url?: string | null;
   created_at: string;
 }
 
@@ -71,8 +73,6 @@ export interface Bug {
   expected_result: string;
   documentation: MediaItem[];
   reference_url: string | null;
-  ticket_url?: string | null;
-  figma_url?: string | null;
   dev_status: DevStatus;
   priority: Priority;
   qa_status: QaStatus;
@@ -89,8 +89,6 @@ export interface CreateBugInput {
   expected_result: string;
   documentation: MediaItem[];
   reference_url: string | null;
-  ticket_url?: string | null;
-  figma_url?: string | null;
   dev_status: DevStatus;
   priority: Priority;
   qa_status: QaStatus;

@@ -1,10 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createDevToken } from '@/lib/dev-token';
+import {
+  readManyProjectLinks,
+  sanitizeProjectLinkUrl,
+  writeProjectLinks,
+} from '@/lib/project-meta';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { generateShareToken } from '@/lib/utils';
 import type { Project } from '@/types/bugflow';
 
-function mapProjectRow(row: Record<string, unknown>): Project {
+function mapProjectRow(
+  row: Record<string, unknown>,
+  links?: { ticket_url: string | null; figma_url: string | null }
+): Project {
   const rawPin = row.access_pin;
   const id = String(row.id);
   return {
@@ -14,6 +22,8 @@ function mapProjectRow(row: Record<string, unknown>): Project {
     dev_token: createDevToken(id),
     access_pin: null,
     has_pin: typeof rawPin === 'string' && rawPin.trim().length > 0,
+    ticket_url: links?.ticket_url ?? null,
+    figma_url: links?.figma_url ?? null,
     created_at: String(row.created_at),
   };
 }
@@ -34,7 +44,9 @@ export async function GET() {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    const projects = (data ?? []).map((row) => mapProjectRow(row as Record<string, unknown>));
+    const rows = (data ?? []) as Array<Record<string, unknown>>;
+    const linksMap = await readManyProjectLinks(rows.map((r) => String(r.id)));
+    const projects = rows.map((row) => mapProjectRow(row, linksMap.get(String(row.id))));
     return NextResponse.json({ projects });
   } catch (err) {
     return NextResponse.json(
@@ -46,7 +58,12 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as { name?: string; access_pin?: string | null };
+    const body = (await req.json()) as {
+      name?: string;
+      access_pin?: string | null;
+      ticket_url?: string | null;
+      figma_url?: string | null;
+    };
     const name = body.name?.trim() ?? '';
     if (!name) {
       return NextResponse.json({ error: 'Nama proyek wajib diisi.' }, { status: 400 });
@@ -84,8 +101,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
+    const createdRow = data as Record<string, unknown>;
+    const projectId = String(createdRow.id);
+    const ticketUrl = sanitizeProjectLinkUrl(body.ticket_url);
+    const figmaUrl = sanitizeProjectLinkUrl(body.figma_url);
+    let links = { ticket_url: ticketUrl, figma_url: figmaUrl };
+    if (ticketUrl || figmaUrl) {
+      links = await writeProjectLinks(projectId, links);
+    }
+
     return NextResponse.json(
-      { project: mapProjectRow(data as Record<string, unknown>) },
+      { project: mapProjectRow(createdRow, links) },
       { status: 201 }
     );
   } catch (err) {

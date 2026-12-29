@@ -12,13 +12,18 @@ import {
   Code2,
   Copy,
   Download,
+  ExternalLink,
+  Figma,
   Filter,
+  Link2,
   Loader2,
   PauseCircle,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
   ShieldCheck,
+  Ticket,
   Trash2,
   Wrench,
   X,
@@ -55,6 +60,7 @@ import {
   notifyDevProjectReady,
   subscribeToProjectBugs,
   updateBug,
+  updateProjectLinks,
   verifyDevProjectPin,
   verifyProjectPin,
 } from '@/lib/repository';
@@ -101,6 +107,10 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
     index: number;
   }>({ bug: null, index: 0 });
   const [copiedLinkType, setCopiedLinkType] = useState<'dev' | 'qa' | null>(null);
+  const [linksModalOpen, setLinksModalOpen] = useState(false);
+  const [ticketUrlInput, setTicketUrlInput] = useState('');
+  const [figmaUrlInput, setFigmaUrlInput] = useState('');
+  const [savingLinks, setSavingLinks] = useState(false);
   const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
   const [deletingProjectLoading, setDeletingProjectLoading] = useState(false);
   const [deletingBugTarget, setDeletingBugTarget] = useState<Bug | null>(null);
@@ -796,6 +806,54 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
               {isDev ? <Code2 className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
               {isDev ? 'Dev' : 'QA'}
             </span>
+
+            {project.ticket_url && (
+              <a
+                href={project.ticket_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 dark:border-sky-800/70 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60 shrink-0 transition-colors"
+                title={project.ticket_url}
+              >
+                <Ticket className="h-3 w-3" />
+                <span className="hidden md:inline">Ticket</span>
+                <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+              </a>
+            )}
+            {project.figma_url && (
+              <a
+                href={project.figma_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-2 py-1 text-[11px] font-semibold text-violet-700 hover:bg-violet-100 dark:border-violet-800/70 dark:bg-violet-950/60 dark:text-violet-300 dark:hover:bg-violet-900/60 shrink-0 transition-colors"
+                title={project.figma_url}
+              >
+                <Figma className="h-3 w-3" />
+                <span className="hidden md:inline">Figma</span>
+                <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+              </a>
+            )}
+            {!isDev && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTicketUrlInput(project.ticket_url ?? '');
+                  setFigmaUrlInput(project.figma_url ?? '');
+                  setLinksModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 shrink-0 transition-colors"
+                title="Atur link Ticket Task & Figma proyek"
+              >
+                {project.ticket_url || project.figma_url ? (
+                  <Pencil className="h-3 w-3" />
+                ) : (
+                  <Link2 className="h-3 w-3" />
+                )}
+                <span className="hidden sm:inline">
+                  {project.ticket_url || project.figma_url ? 'Link' : '+ Link'}
+                </span>
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1224,6 +1282,104 @@ export function ProjectTrackerView({ mode, token }: ProjectTrackerViewProps) {
         initialIndex={lightboxState.index}
         onClose={() => setLightboxState({ bug: null, index: 0 })}
       />
+
+      {!isDev && linksModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Atur Link Proyek"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingLinks) setLinksModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              Link Referensi Proyek
+            </h2>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Opsional — dapat diakses oleh QA maupun Developer.
+            </p>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingLinks(true);
+                try {
+                  const updated = await updateProjectLinks(project.share_token, {
+                    ticket_url: ticketUrlInput.trim() || null,
+                    figma_url: figmaUrlInput.trim() || null,
+                  });
+                  setProject(updated);
+                  setLinksModalOpen(false);
+                  toast.success('Link proyek disimpan');
+                } catch (err) {
+                  toast.error(
+                    'Gagal menyimpan link',
+                    err instanceof Error ? err.message : 'Terjadi kesalahan.'
+                  );
+                } finally {
+                  setSavingLinks(false);
+                }
+              }}
+              className="mt-4 space-y-4"
+            >
+              <div>
+                <label
+                  htmlFor="edit-project-ticket-url"
+                  className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Link Ticket Task
+                </label>
+                <input
+                  id="edit-project-ticket-url"
+                  type="url"
+                  value={ticketUrlInput}
+                  onChange={(e) => setTicketUrlInput(e.target.value)}
+                  placeholder="https://jira.../..."
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-project-figma-url"
+                  className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Link Figma
+                </label>
+                <input
+                  id="edit-project-figma-url"
+                  type="url"
+                  value={figmaUrlInput}
+                  onChange={(e) => setFigmaUrlInput(e.target.value)}
+                  placeholder="https://figma.com/..."
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={savingLinks}
+                  onClick={() => setLinksModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingLinks}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {savingLinks && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {savingLinks ? 'Menyimpan...' : 'Simpan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

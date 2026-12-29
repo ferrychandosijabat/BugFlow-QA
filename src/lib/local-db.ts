@@ -411,10 +411,14 @@ export async function localListProjects(): Promise<Project[]> {
 export async function localCreateProject(input: {
   name: string;
   access_pin?: string | null;
+  ticket_url?: string | null;
+  figma_url?: string | null;
 }): Promise<Project> {
   await ensureDemoSeed();
   const db = await openDatabase();
   const trimmedPin = input.access_pin?.trim() || null;
+  const ticketUrl = input.ticket_url?.trim() || null;
+  const figmaUrl = input.figma_url?.trim() || null;
   const id = crypto.randomUUID();
   const project: Project = {
     id,
@@ -423,6 +427,8 @@ export async function localCreateProject(input: {
     dev_token: `localdev_${id}`,
     access_pin: trimmedPin,
     has_pin: Boolean(trimmedPin),
+    ticket_url: ticketUrl,
+    figma_url: figmaUrl,
     created_at: new Date().toISOString(),
   };
 
@@ -430,6 +436,33 @@ export async function localCreateProject(input: {
   tx.objectStore(STORE_PROJECTS).add(project);
   await txDone(tx);
   return project;
+}
+
+export async function localUpdateProjectLinks(
+  shareToken: string,
+  input: { ticket_url?: string | null; figma_url?: string | null }
+): Promise<Project> {
+  await ensureDemoSeed();
+  const db = await openDatabase();
+  const tx = db.transaction(STORE_PROJECTS, 'readwrite');
+  const store = tx.objectStore(STORE_PROJECTS);
+  const index = store.index('by_token');
+  const existing = await requestToPromise<Project | undefined>(index.get(shareToken));
+  if (!existing) {
+    throw new Error('Proyek tidak ditemukan.');
+  }
+
+  const updated: Project = {
+    ...existing,
+    ticket_url: input.ticket_url?.trim() || null,
+    figma_url: input.figma_url?.trim() || null,
+  };
+  store.put(updated);
+  await txDone(tx);
+  return {
+    ...updated,
+    dev_token: updated.dev_token || `localdev_${updated.id}`,
+  };
 }
 
 export async function localGetProjectByToken(token: string): Promise<Project | null> {
